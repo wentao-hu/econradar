@@ -1,9 +1,8 @@
 name: Update data & deploy Pages
 
 on:
-  schedule:
-    # 每 15 分钟抓取一次；数据源都是公开行情/宏观接口
-    - cron: '*/15 * * * *'
+  # 定时抓取由 Cloudflare Worker（cron/）每 10 分钟调用 workflow_dispatch 驱动；
+  # 不再保留 Actions schedule，避免与 Worker 重叠触发并发取消。
   workflow_dispatch:
   push:
     branches: [main]
@@ -14,39 +13,65 @@ on:
       - '.github/workflows/deploy-pages.yml'
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
 
+# 改为排队而非强杀，避免产生 Run cancelled
 concurrency:
   group: pages-deploy
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   collect-and-deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # 自动刷新（workflow_dispatch）遇 GitHub 临时抖动时静默跳过，等 10 分钟后下一次自动恢复，
+    # 不让工作流标红发告警邮件；手动 push 代码到 main 时严格报错。
+    continue-on-error: ${{ github.event_name != 'push' }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        id: checkout
+        uses: actions/checkout@v7
+        continue-on-error: ${{ github.event_name != 'push' }}
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        id: node
+        if: steps.checkout.outcome == 'success'
+        uses: actions/setup-node@v7
+        continue-on-error: ${{ github.event_name != 'push' }}
         with:
           node-version: 22
 
       - name: Restore previous snapshot for fallback
+        id: restore
+        if: steps.node.outcome == 'success'
+        continue-on-error: true
         run: |
-          if git fetch origin gh-pages --depth=1 2>/dev/null &&
-             git show origin/gh-pages:data/latest.json > /tmp/previous.json 2>/dev/null; then
+          if curl -fsSL --retry 2 --retry-delay 2 --max-time 15 \
+            "https://wentao-hu.github.io/econradar/data/latest.json?_=$(date +%s)" \
+            -o /tmp/previous.json &&
+            node -e "const d = require('/tmp/previous.json'); if (!d || !d.generatedAt) process.exit(1);"; then
             echo "PREVIOUS_DATA=/tmp/previous.json" >> "$GITHUB_ENV"
-            echo "已恢复上次数据快照作为失败回退"
+            echo "已从线上站点恢复上次数据快照作为失败回退"
           else
-            echo "没有可用的历史快照，本次全量抓取"
+            rm -f /tmp/previous.json
+            echo "未能获取线上历史快照，本次全量抓取"
           fi
 
       - name: Collect data
+        id: collect
+        if: steps.node.outcome == 'success'
+        continue-on-error: ${{ github.event_name != 'push' }}
         run: node scripts/collect.js
 
       - name: Verify snapshot
+        id: verify
+        if: steps.collect.outcome == 'success'
+        continue-on-error: ${{ github.event_name != 'push' }}
         run: |
           node -e "
             const d = require('./web/data/latest.json');
@@ -58,19 +83,44 @@ jobs:
             console.log('快照时间', d.generatedAtBeijing, '共', count, '条行情/行业数据');
           "
 
-      - name: Deploy to gh-pages
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Configure Pages
+        id: pages
+        if: steps.verify.outcome == 'success'
+        uses: actions/configure-pages@v6
+        continue-on-error: ${{ github.event_name != 'push' }}
+
+      - name: Upload Pages artifact
+        id: upload
+        if: steps.pages.outcome == 'success'
+        uses: actions/upload-pages-artifact@v5
+        continue-on-error: ${{ github.event_name != 'push' }}
+        with:
+          path: web
+
+      - name: Deploy to GitHub Pages
+        id: deploy
+        if: steps.upload.outcome == 'success'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: Wait before deploy retry
+        if: steps.upload.outcome == 'success' && steps.deploy.outcome == 'failure'
+        continue-on-error: true
         run: |
-          set -euo pipefail
-          rm -rf /tmp/deploy
-          cp -R web /tmp/deploy
-          cd /tmp/deploy
-          git init -q
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "deploy: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          git push -q --force \
-            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-            HEAD:gh-pages
+          echo "::warning::首次 Pages 部署失败，10 秒后重试一次"
+          sleep 10
+
+      - name: Retry deploy to GitHub Pages
+        id: deploy_retry
+        if: steps.upload.outcome == 'success' && steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: ${{ github.event_name != 'push' }}
+
+      - name: Report silent fallback on automated tick
+        if: |
+          !cancelled() &&
+          github.event_name != 'push' &&
+          steps.deploy.outcome != 'success' &&
+          steps.deploy_retry.outcome != 'success'
+        run: |
+          echo "::warning::本次自动刷新未完成部署（已静默跳过，10 分钟后由下次调度自动恢复）"

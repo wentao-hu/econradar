@@ -8,9 +8,9 @@
 
 - 桌面端：顶部导航 + 自适应卡片网格
 - 移动端：底部 Tab 栏 + 双列卡片，适配安全区
-- 数据由 GitHub Actions 每 15 分钟抓取一次，页面上的「刷新」读取最新快照
+- 数据由 Cloudflare Worker（`cron/`）每 10 分钟触发 GitHub Actions 抓取一次，页面上的「刷新」读取最新快照
 
-网页是纯静态站点，托管在 GitHub Pages 的 `gh-pages` 分支。行情接口校验 Referer
+网页是纯静态站点，通过 GitHub Actions 直接发布到 GitHub Pages。行情接口校验 Referer
 且不返回 CORS 头，浏览器无法直连，因此由 Actions 在服务端抓取后生成
 `web/data/latest.json`，前端只读这份快照。
 
@@ -30,11 +30,11 @@ cd web && python3 -m http.server 8899
 
 ### 部署
 
-`.github/workflows/deploy-pages.yml` 在定时任务、手动触发或网页代码变更时：
+`.github/workflows/deploy-pages.yml` 在定时调度（`workflow_dispatch`）或网页代码变更（`push`）时：
 
-1. 从现有 `gh-pages` 分支恢复上次快照，作为失败回退；
+1. 从线上站点恢复上次快照，作为单源失败时的回退；
 2. 运行 `scripts/collect.js`；
-3. 把 `web/` 目录以单个提交 force-push 到 `gh-pages`，由 Pages 发布。
+3. 通过 `actions/upload-pages-artifact` 与 `actions/deploy-pages` 直接发布 `web/` 到 GitHub Pages（自动刷新遇临时故障时自动重试并静默跳过，避免失败告警邮件）。
 
 ### 跨设备排序同步
 
