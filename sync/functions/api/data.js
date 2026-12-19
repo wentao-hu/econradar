@@ -12,6 +12,7 @@
  */
 
 import indicesMod from '../../../lib/indices.js';
+import indexPerfMod from '../../../lib/indexperf.js';
 import usbondMod from '../../../lib/usbond.js';
 import usmacroMod from '../../../lib/usmacro.js';
 import uspceMod from '../../../lib/uspce.js';
@@ -19,6 +20,7 @@ import industriesMod from '../../../lib/industries.js';
 import fundflowMod from '../../../lib/fundflow.js';
 
 const { fetchIndices } = indicesMod;
+const { fetchIndexBars, computePerfMap, attachIndexPerf } = indexPerfMod;
 const { fetchUsBond } = usbondMod;
 const { fetchUsMacro } = usmacroMod;
 const { fetchUsPce } = uspceMod;
@@ -150,8 +152,9 @@ async function refreshSnapshot(previous, env) {
       : null;
   const prevFf = (previous && previous.fundflow) || {};
 
-  const [indices, usbond, usmacro, pce, industries, ffToday, ff5d, ff10d] = await Promise.all([
+  const [indices, indexBars, usbond, usmacro, pce, industries, ffToday, ff5d, ff10d] = await Promise.all([
     collectSource('indices', fetchIndices, previous && previous.indices),
+    fetchIndexBars().catch(() => ({})),
     collectSource('usbond', fetchUsBond, previous && previous.usbond),
     collectSource('usmacro', fetchUsMacro, previous && previous.usmacro),
     collectSource('pce', fetchUsPce, previous && previous.pce),
@@ -160,6 +163,10 @@ async function refreshSnapshot(previous, env) {
     collectSource('fundflow.5d', () => fetchFundFlow('5d'), prevFf['5d']),
     collectSource('fundflow.10d', () => fetchFundFlow('10d'), prevFf['10d']),
   ]);
+
+  const rawIndices = indices.value || [];
+  const perfMap = computePerfMap(indexBars, rawIndices);
+  const enrichedIndices = attachIndexPerf(rawIndices, perfMap, previous && previous.indices);
 
   const nowMs = Date.now();
   const payload = {
@@ -178,7 +185,7 @@ async function refreshSnapshot(previous, env) {
         '10d': ff10d.status,
       },
     },
-    indices: indices.value || [],
+    indices: enrichedIndices,
     usbond: usbond.value || [],
     usmacro: usmacro.value || [],
     pce: pce.value || [],

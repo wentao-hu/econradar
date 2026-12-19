@@ -167,6 +167,68 @@ body {
 .card.dragging { opacity: 0.45; transform: none; }
 .card.drop-before { box-shadow: inset 4px 0 0 var(--accent); }
 .card.drop-after { box-shadow: inset -4px 0 0 var(--accent); }
+.card.context-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+@keyframes card-moved-flash {
+  0% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
+  }
+  100% {
+    border-color: var(--border);
+    box-shadow: 0 1px 3px rgba(31, 35, 41, 0.06);
+  }
+}
+.card.just-moved { animation: card-moved-flash 0.68s ease-out; }
+
+/* ---------- 卡片右键菜单 ---------- */
+.card-context-menu {
+  position: fixed;
+  z-index: 120;
+  min-width: 136px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+  box-shadow: 0 10px 28px -8px rgba(31, 35, 41, 0.22), 0 2px 6px rgba(31, 35, 41, 0.08);
+}
+.card-context-menu[hidden] { display: none; }
+.card-context-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+.card-context-item svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-dim);
+  transition: color 0.14s;
+}
+.card-context-item:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.10);
+  color: var(--accent);
+}
+.card-context-item:hover:not(:disabled) svg { color: var(--accent); }
+.card-context-item:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+.card-context-item:disabled svg { opacity: 0.6; }
 
 .card-title {
   font-size: 19px;

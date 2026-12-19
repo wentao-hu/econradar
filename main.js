@@ -12,6 +12,7 @@ const { app, BrowserWindow, ipcMain, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { fetchIndices, INDEX_META } = require('./lib/indices');
+const { fetchIndexBars, computePerfMap, attachIndexPerf } = require('./lib/indexperf');
 const { fetchUsBond, USBOND_META } = require('./lib/usbond');
 const { fetchUsMacro, MACRO_META } = require('./lib/usmacro');
 const { fetchUsPce, PCE_META } = require('./lib/uspce');
@@ -55,7 +56,10 @@ function makeSharedFetch(fetchFn) {
 // PCE 与东财宏观分开成两个通道：
 // 改 BEA 直连后单次约 2s，但仍不复用东财宏观那条会一起返回的 Promise，
 // PCE 自身 30 分钟缓存也不至于拖住美债、非农等更新更频繁的指标。
-const fetchIndicesShared = makeSharedFetch(fetchIndices);
+const fetchIndicesShared = makeSharedFetch(async () => {
+  const [indices, bars] = await Promise.all([fetchIndices(), fetchIndexBars().catch(() => ({}))]);
+  return attachIndexPerf(indices, computePerfMap(bars, indices));
+});
 const fetchUsBondShared = makeSharedFetch(fetchUsBond);
 const fetchUsMacroShared = makeSharedFetch(fetchUsMacro);
 const fetchUsPceShared = makeSharedFetch(fetchUsPce);

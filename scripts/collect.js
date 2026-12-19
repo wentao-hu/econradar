@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { fetchIndices } = require('../lib/indices');
+const { fetchIndexBars, computePerfMap, attachIndexPerf } = require('../lib/indexperf');
 const { fetchUsBond } = require('../lib/usbond');
 const { fetchUsMacro } = require('../lib/usmacro');
 const { fetchUsPce } = require('../lib/uspce');
@@ -130,8 +131,9 @@ async function main() {
       ? previous.industries.filter((it) => it && VALID_INDUSTRY_CODES.has(it.code))
       : null;
 
-  const [indices, usbond, usmacro, pce, industries] = await Promise.all([
+  const [indices, indexBars, usbond, usmacro, pce, industries] = await Promise.all([
     collectSource('indices', fetchIndices, previous),
+    fetchIndexBars().catch(() => ({})),
     collectSource('usbond', fetchUsBond, previous),
     collectSource('usmacro', fetchUsMacro, previous),
     collectSource('pce', fetchUsPce, previous),
@@ -142,6 +144,10 @@ async function main() {
     ),
   ]);
   const ff = await collectFundFlow(previous);
+
+  const rawIndices = indices.value || [];
+  const perfMap = computePerfMap(indexBars, rawIndices);
+  const enrichedIndices = attachIndexPerf(rawIndices, perfMap, previous && previous.indices);
 
   const generatedAt = new Date().toISOString();
   const payload = {
@@ -156,7 +162,7 @@ async function main() {
       industries: industries.status,
       fundflow: ff.status,
     },
-    indices: indices.value || [],
+    indices: enrichedIndices,
     usbond: usbond.value || [],
     usmacro: usmacro.value || [],
     pce: pce.value || [],

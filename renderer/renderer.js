@@ -15,6 +15,10 @@ const grids = {
   usIndustry: document.getElementById('grid-us-industry'),
 };
 
+let ctxMenuEl = null;
+let ctxMoveBtn = null;
+let ctxTargetCard = null;
+
 /* ---------- 顶部 Tab：市场概览 / 行业概览 ---------- */
 
 const tabButtons = Array.from(document.querySelectorAll('.side-tab'));
@@ -25,6 +29,7 @@ const pages = {
 };
 
 function switchPage(page) {
+  closeContextMenu();
   for (const btn of tabButtons) {
     const active = btn.dataset.page === page;
     btn.classList.toggle('active', active);
@@ -160,6 +165,7 @@ function applySavedOrder(grid) {
 
 function setupCardDnd(card) {
   card.addEventListener('dragstart', (e) => {
+    closeContextMenu();
     dragCtx = { card, grid: card.parentElement };
     card.classList.add('dragging');
     e.dataTransfer.effectAllowed = 'move';
@@ -200,6 +206,132 @@ function setupGridDnd(grid) {
     saveOrder(grid);
   });
 }
+
+/* ---------- 卡片右键菜单：放在当前板块首位 ---------- */
+
+const ALL_SORTABLE_GRIDS = new Set(Object.values(grids));
+
+function ensureContextMenu() {
+  if (ctxMenuEl) return ctxMenuEl;
+  const menu = document.createElement('div');
+  menu.className = 'card-context-menu';
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'card-context-item';
+  btn.setAttribute('role', 'menuitem');
+  btn.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M5 5h14"/>' +
+    '<path d="M12 19V9"/>' +
+    '<polyline points="7 14 12 9 17 14"/>' +
+    '</svg><span class="card-context-label">放在首位</span>';
+
+  btn.addEventListener('click', () => {
+    const card = ctxTargetCard;
+    closeContextMenu();
+    if (card) moveCardToFirst(card);
+  });
+
+  menu.appendChild(btn);
+  document.body.appendChild(menu);
+  ctxMenuEl = menu;
+  ctxMoveBtn = btn;
+  return menu;
+}
+
+function closeContextMenu() {
+  if (ctxTargetCard) {
+    ctxTargetCard.classList.remove('context-active');
+    ctxTargetCard = null;
+  }
+  if (ctxMenuEl) ctxMenuEl.hidden = true;
+}
+
+function flashMovedCard(card) {
+  card.classList.remove('just-moved');
+  void card.offsetWidth;
+  card.classList.add('just-moved');
+  clearTimeout(card._moveFlashTimer);
+  card._moveFlashTimer = setTimeout(() => card.classList.remove('just-moved'), 700);
+}
+
+/** 将卡片移动到其当前所在板块首位，并立即持久化落盘 */
+function moveCardToFirst(card) {
+  const grid = card.parentElement;
+  if (!grid || !ALL_SORTABLE_GRIDS.has(grid)) return;
+  if (grid === grids.usmacro && card.classList.contains('no-data')) return;
+
+  const firstCard = grid.querySelector('.card');
+  if (!firstCard || firstCard === card) return;
+
+  grid.insertBefore(card, firstCard);
+  reorderUsMacroGrid();
+  saveOrder(grid);
+  refitAllTitles();
+  refitAllPills();
+  flashMovedCard(card);
+}
+
+function openContextMenu(card, clientX, clientY) {
+  const grid = card.parentElement;
+  if (!grid || !ALL_SORTABLE_GRIDS.has(grid)) return;
+
+  closeContextMenu();
+  const menu = ensureContextMenu();
+  ctxTargetCard = card;
+  card.classList.add('context-active');
+
+  const firstCard = grid.querySelector('.card');
+  const isNoDataMacro = grid === grids.usmacro && card.classList.contains('no-data');
+  const isAlreadyFirst = firstCard === card;
+
+  const labelEl = ctxMoveBtn.querySelector('.card-context-label');
+  if (isNoDataMacro) {
+    ctxMoveBtn.disabled = true;
+    labelEl.textContent = '暂无数据不可移动';
+  } else if (isAlreadyFirst) {
+    ctxMoveBtn.disabled = true;
+    labelEl.textContent = '已在首位';
+  } else {
+    ctxMoveBtn.disabled = false;
+    labelEl.textContent = '放在首位';
+  }
+
+  menu.hidden = false;
+  const pad = 8;
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(pad, Math.min(clientX, window.innerWidth - rect.width - pad));
+  const top = Math.max(pad, Math.min(clientY, window.innerHeight - rect.height - pad));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+document.addEventListener('contextmenu', (e) => {
+  const card = e.target.closest('.card');
+  if (!card || !ALL_SORTABLE_GRIDS.has(card.parentElement)) {
+    closeContextMenu();
+    return;
+  }
+  e.preventDefault();
+  openContextMenu(card, e.clientX, e.clientY);
+});
+
+document.addEventListener('pointerdown', (e) => {
+  if (!ctxMenuEl || ctxMenuEl.hidden) return;
+  if (!ctxMenuEl.contains(e.target)) closeContextMenu();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeContextMenu();
+});
+
+window.addEventListener('scroll', closeContextMenu, { capture: true, passive: true });
+window.addEventListener('resize', closeContextMenu);
+window.addEventListener('blur', closeContextMenu);
 
 /* ---------- 卡片 ---------- */
 

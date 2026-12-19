@@ -18,6 +18,7 @@ const grids = {
 };
 
 const pages = {
+  overview: document.getElementById('page-overview'),
   market: document.getElementById('page-market'),
   industry: document.getElementById('page-industry'),
   fundflow: document.getElementById('page-fundflow'),
@@ -69,12 +70,17 @@ let state = { data: null, loading: false, fromCache: false };
 let toastTimer = null;
 let refreshTimer = null;
 let syncPullTimer = null;
+let ctxMenuEl = null;
+let ctxMoveBtn = null;
+let ctxTargetCard = null;
 
 /* ---------- 页面切换 ---------- */
 
 function switchPage(page, { updateHash = true } = {}) {
-  if (!pages[page]) page = 'market';
+  closeContextMenu();
+  if (!pages[page]) page = 'overview';
   for (const [key, el] of Object.entries(pages)) el.hidden = key !== page;
+  document.body.dataset.page = page;
   for (const btn of tabButtons) {
     const active = btn.dataset.page === page;
     btn.classList.toggle('active', active);
@@ -98,9 +104,13 @@ for (const btn of tabButtons) {
   btn.addEventListener('click', () => switchPage(btn.dataset.page));
 }
 
-// 首屏固定进「市场」：浏览器 / 移动端恢复会话时地址栏可能残留 #industry，
-// 不沿用 hash，避免一打开就落在行业页
-switchPage('market');
+document.querySelectorAll('[data-jump-page]').forEach((btn) => {
+  btn.addEventListener('click', () => switchPage(btn.dataset.jumpPage));
+});
+
+// 首屏固定进「概览」：浏览器 / 移动端恢复会话时地址栏可能残留其他 hash，
+// 不沿用 hash，保证每次打开先一眼看到全市场总览
+switchPage('overview');
 
 // 支持浏览器前进/后退与手动改 hash 切页
 window.addEventListener('hashchange', () => {
@@ -439,6 +449,7 @@ function sortableOptions(onEnd) {
     bubbleScroll: true,
     onStart: () => {
       isDragging = true;
+      closeContextMenu();
     },
     onEnd,
   };
@@ -472,6 +483,158 @@ function setupPinnedDnd(grid) {
     })
   );
 }
+
+/* ---------- 卡片右键菜单：放在当前板块首位 ---------- */
+
+const ALL_SORTABLE_GRIDS = new Set([
+  ...Object.values(grids),
+  ...Object.values(pinnedGrids).filter(Boolean),
+]);
+const PINNED_GRID_SET = new Set(Object.values(pinnedGrids).filter(Boolean));
+
+function ensureContextMenu() {
+  if (ctxMenuEl) return ctxMenuEl;
+  const menu = document.createElement('div');
+  menu.className = 'card-context-menu';
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'card-context-item';
+  btn.setAttribute('role', 'menuitem');
+  btn.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M5 5h14"/>' +
+    '<path d="M12 19V9"/>' +
+    '<polyline points="7 14 12 9 17 14"/>' +
+    '</svg><span class="card-context-label">放在首位</span>';
+
+  btn.addEventListener('click', () => {
+    const card = ctxTargetCard;
+    closeContextMenu();
+    if (card) moveCardToFirst(card);
+  });
+
+  menu.appendChild(btn);
+  document.body.appendChild(menu);
+  ctxMenuEl = menu;
+  ctxMoveBtn = btn;
+  return menu;
+}
+
+function closeContextMenu() {
+  if (ctxTargetCard) {
+    ctxTargetCard.classList.remove('context-active');
+    ctxTargetCard = null;
+  }
+  if (ctxMenuEl) ctxMenuEl.hidden = true;
+}
+
+function sectionNameOfGrid(grid) {
+  const section = grid && grid.closest('section');
+  const title = section && section.querySelector('.section-title');
+  if (!title) return '该板块';
+  // 去掉置顶区的数量角标文本
+  const clone = title.cloneNode(true);
+  clone.querySelectorAll('.pinned-count').forEach((el) => el.remove());
+  return clone.textContent.trim() || '该板块';
+}
+
+function flashMovedCard(card) {
+  card.classList.remove('just-moved');
+  // 触发重排，保证连续操作同一张卡片也能重播动效
+  void card.offsetWidth;
+  card.classList.add('just-moved');
+  clearTimeout(card._moveFlashTimer);
+  card._moveFlashTimer = setTimeout(() => card.classList.remove('just-moved'), 700);
+}
+
+/** 将卡片移动到其当前所在板块（普通板块或置顶区）首位并持久化同步 */
+function moveCardToFirst(card) {
+  const grid = card.parentElement;
+  if (!grid || !ALL_SORTABLE_GRIDS.has(grid)) return;
+  if (grid === grids.usmacro && card.classList.contains('no-data')) return;
+
+  const firstCard = grid.querySelector('.card:not(.skeleton)');
+  if (!firstCard || firstCard === card) return;
+
+  grid.insertBefore(card, firstCard);
+
+  if (PINNED_GRID_SET.has(grid)) {
+    const code = card.dataset.code;
+    pinnedCodes = [code, ...pinnedCodes.filter((c) => c !== code)];
+    savePinned();
+  } else {
+    reorderUsMacroGrid();
+    saveOrder(grid);
+  }
+
+  refitAllTitles();
+  refitAllPills();
+  flashMovedCard(card);
+
+  const name = card.querySelector('.card-title .name')?.textContent?.trim() || card.dataset.code;
+  showToast(`已将「${name}」放在「${sectionNameOfGrid(grid)}」首位`);
+}
+
+function openContextMenu(card, clientX, clientY) {
+  const grid = card.parentElement;
+  if (!grid || !ALL_SORTABLE_GRIDS.has(grid)) return;
+
+  closeContextMenu();
+  const menu = ensureContextMenu();
+  ctxTargetCard = card;
+  card.classList.add('context-active');
+
+  const firstCard = grid.querySelector('.card:not(.skeleton)');
+  const isNoDataMacro = grid === grids.usmacro && card.classList.contains('no-data');
+  const isAlreadyFirst = firstCard === card;
+
+  const labelEl = ctxMoveBtn.querySelector('.card-context-label');
+  if (isNoDataMacro) {
+    ctxMoveBtn.disabled = true;
+    labelEl.textContent = '暂无数据不可移动';
+  } else if (isAlreadyFirst) {
+    ctxMoveBtn.disabled = true;
+    labelEl.textContent = '已在首位';
+  } else {
+    ctxMoveBtn.disabled = false;
+    labelEl.textContent = '放在首位';
+  }
+
+  menu.hidden = false;
+  const pad = 8;
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(pad, Math.min(clientX, window.innerWidth - rect.width - pad));
+  const top = Math.max(pad, Math.min(clientY, window.innerHeight - rect.height - pad));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+document.addEventListener('contextmenu', (e) => {
+  const card = e.target.closest('.card:not(.skeleton)');
+  if (!card || !ALL_SORTABLE_GRIDS.has(card.parentElement)) {
+    closeContextMenu();
+    return;
+  }
+  e.preventDefault();
+  openContextMenu(card, e.clientX, e.clientY);
+});
+
+document.addEventListener('pointerdown', (e) => {
+  if (!ctxMenuEl || ctxMenuEl.hidden) return;
+  if (!ctxMenuEl.contains(e.target)) closeContextMenu();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeContextMenu();
+});
+
+window.addEventListener('scroll', closeContextMenu, { capture: true, passive: true });
+window.addEventListener('resize', closeContextMenu);
+window.addEventListener('blur', closeContextMenu);
 
 /* ---------- 卡片 ---------- */
 
@@ -861,6 +1024,368 @@ function updateCounts() {
   industryCountEl.textContent = industry ? `${industry} 项` : '';
 }
 
+/* ---------- 概览总览页 ---------- */
+
+const OV_INDEX_LIST = [
+  { code: 'sh000001', label: '上证指数', region: 'cn' },
+  { code: 'sh000300', label: '沪深300', region: 'cn' },
+  { code: 'sz399006', label: '创业板指', region: 'cn' },
+  { code: 'sh000688', label: '科创50', region: 'cn' },
+  { code: 'gb_inx', label: '标普500', region: 'global' },
+  { code: 'gb_ixic', label: '纳斯达克', region: 'global' },
+  { code: 'gb_dji', label: '道琼斯', region: 'global' },
+  { code: 'int_nikkei', label: '日经225', region: 'global' },
+  { code: 'rt_hkHSI', label: '恒生指数', region: 'global' },
+];
+
+const OV_BOND_LIST = [
+  { code: 'globalbd_cn10yt', label: '中国 10Y', shortLabel: '中债10Y', region: 'cn' },
+  { code: 'globalbd_cn30yt', label: '中国 30Y', shortLabel: '中债30Y', region: 'cn' },
+  { code: 'globalbd_us2yt', label: '美债 2Y', shortLabel: '美债2Y', region: 'us' },
+  { code: 'globalbd_us10yt', label: '美债 10Y', shortLabel: '美债10Y', region: 'us' },
+  { code: 'globalbd_us30yt', label: '美债 30Y', shortLabel: '美债30Y', region: 'us' },
+];
+
+function fmtIndexPrice(v) {
+  if (v == null || !Number.isFinite(Number(v))) return '--';
+  return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtBp(changePctPoints) {
+  if (changePctPoints == null || !Number.isFinite(Number(changePctPoints))) return '--';
+  const bp = Number(changePctPoints) * 100;
+  const sign = bp > 0 ? '+' : bp < 0 ? '-' : '';
+  return `${sign}${Math.abs(bp).toFixed(1)}bp`;
+}
+
+function makePctNode(val, { pill = false } = {}) {
+  const span = document.createElement('span');
+  if (val == null || !Number.isFinite(Number(val))) {
+    span.className = pill ? 'ov-day-pill flat' : 'ov-pct flat';
+    span.textContent = '--';
+    return span;
+  }
+  const dir = directionOf(Number(val));
+  span.className = pill ? `ov-day-pill ${dir}` : `ov-pct ${dir}`;
+  span.textContent = fmtSigned(Number(val), '%');
+  return span;
+}
+
+function renderOverviewIndices(indices) {
+  const tbody = document.getElementById('ov-indices-body');
+  if (!tbody) return;
+  const byCode = new Map((indices || []).filter((it) => it && it.code).map((it) => [it.code, it]));
+  tbody.innerHTML = '';
+
+  let prevRegion = '';
+  for (const spec of OV_INDEX_LIST) {
+    const item = byCode.get(spec.code);
+    const tr = document.createElement('tr');
+    if (prevRegion && prevRegion !== spec.region) tr.classList.add('ov-group-start');
+    prevRegion = spec.region;
+
+    const tdName = document.createElement('td');
+    tdName.className = 'col-name';
+    if (item && item.url) {
+      const a = document.createElement('a');
+      a.className = 'ov-link';
+      a.href = item.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = spec.label;
+      a.title = `打开 ${item.name || spec.label} 详情页`;
+      tdName.appendChild(a);
+    } else {
+      tdName.textContent = spec.label;
+    }
+
+    const valid = item && !item.error;
+    const tdPrice = document.createElement('td');
+    tdPrice.className = 'col-num col-price';
+    tdPrice.textContent = valid ? fmtIndexPrice(item.price) : '--';
+
+    const tdDay = document.createElement('td');
+    tdDay.className = 'col-num col-day';
+    tdDay.appendChild(makePctNode(valid ? item.changePct : null, { pill: true }));
+
+    const tdWeek = document.createElement('td');
+    tdWeek.className = 'col-num';
+    tdWeek.appendChild(makePctNode(valid ? item.weekPct : null));
+
+    const tdMonth = document.createElement('td');
+    tdMonth.className = 'col-num';
+    tdMonth.appendChild(makePctNode(valid ? item.monthPct : null));
+
+    tr.append(tdName, tdPrice, tdDay, tdWeek, tdMonth);
+    tbody.appendChild(tr);
+  }
+}
+
+function renderOverviewBonds(indices, usbond) {
+  const tbody = document.getElementById('ov-bonds-body');
+  const mobileEl = document.getElementById('ov-bonds-mobile');
+  const spreadBar = document.getElementById('ov-bond-spread');
+  const spreadInline = document.getElementById('ov-bond-spread-inline');
+  if (!tbody || !mobileEl) return;
+
+  const byCode = new Map(
+    [...(indices || []), ...(usbond || [])]
+      .filter((it) => it && it.code)
+      .map((it) => [it.code, it])
+  );
+
+  // 中美 10Y 利差（中债10Y - 美债10Y）
+  const cn10 = byCode.get('globalbd_cn10yt');
+  const us10 = byCode.get('globalbd_us10yt');
+  let spreadText = '';
+  if (
+    cn10 && !cn10.error && Number.isFinite(Number(cn10.price)) &&
+    us10 && !us10.error && Number.isFinite(Number(us10.price))
+  ) {
+    const diffBp = (Number(cn10.price) - Number(us10.price)) * 100;
+    const sign = diffBp > 0 ? '+' : '-';
+    spreadText = `中美10Y利差 ${sign}${Math.abs(diffBp).toFixed(0)}bp`;
+  }
+  if (spreadInline) spreadInline.textContent = spreadText || '中债 · 美债';
+  if (spreadBar) {
+    spreadBar.textContent = '';
+    if (spreadText) {
+      const label = document.createElement('span');
+      label.className = 'ov-spread-label';
+      label.textContent = '中美 10Y 利差';
+      const val = document.createElement('span');
+      val.className = 'ov-spread-val';
+      const diffPct = Number(cn10.price) - Number(us10.price);
+      val.textContent = `${fmtSigned(diffPct, '%', 2)}（${fmtBp(diffPct)}）`;
+      spreadBar.append(label, val);
+      spreadBar.hidden = false;
+    } else {
+      spreadBar.hidden = true;
+    }
+  }
+
+  // 桌面端：5 行报价表
+  tbody.innerHTML = '';
+  let prevRegion = '';
+  for (const spec of OV_BOND_LIST) {
+    const item = byCode.get(spec.code);
+    const valid = item && !item.error;
+    const tr = document.createElement('tr');
+    if (prevRegion && prevRegion !== spec.region) tr.classList.add('ov-group-start');
+    prevRegion = spec.region;
+
+    const tdName = document.createElement('td');
+    tdName.className = 'col-name';
+    if (item && item.url) {
+      const a = document.createElement('a');
+      a.className = 'ov-link';
+      a.href = item.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = spec.label;
+      a.title = `打开 ${item.name || spec.label} 详情页`;
+      tdName.appendChild(a);
+    } else {
+      tdName.textContent = spec.label;
+    }
+
+    const tdYield = document.createElement('td');
+    tdYield.className = 'col-num ov-yield';
+    tdYield.textContent = valid && Number.isFinite(Number(item.price))
+      ? `${Number(item.price).toFixed(3)}%`
+      : '--';
+
+    const dir = valid ? directionOf(item.change) : 'flat';
+    const tdBp = document.createElement('td');
+    tdBp.className = `col-num ov-bp ${dir}`;
+    tdBp.textContent = valid ? fmtBp(item.change) : '--';
+
+    const tdPct = document.createElement('td');
+    tdPct.className = 'col-num';
+    tdPct.appendChild(makePctNode(valid ? item.changePct : null, { pill: true }));
+
+    tr.append(tdName, tdYield, tdBp, tdPct);
+    tbody.appendChild(tr);
+  }
+
+  // 手机端：中债 2 列 + 美债 3 列紧凑报价矩阵（一屏省出 ~45px 高度）
+  mobileEl.innerHTML = '';
+  const cnRow = document.createElement('div');
+  cnRow.className = 'ov-bond-row cols-2';
+  const usRow = document.createElement('div');
+  usRow.className = 'ov-bond-row cols-3';
+
+  for (const spec of OV_BOND_LIST) {
+    const item = byCode.get(spec.code);
+    const valid = item && !item.error;
+    const cell = document.createElement(item && item.url ? 'a' : 'div');
+    cell.className = 'ov-bond-cell';
+    if (item && item.url) {
+      cell.href = item.url;
+      cell.target = '_blank';
+      cell.rel = 'noopener noreferrer';
+    }
+
+    const top = document.createElement('div');
+    top.className = 'ov-bond-cell-top';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'ov-bond-cell-name';
+    nameEl.textContent = spec.shortLabel;
+    const pctEl = document.createElement('span');
+    const dir = valid ? directionOf(item.changePct) : 'flat';
+    pctEl.className = `ov-bond-cell-pct ${dir}`;
+    pctEl.textContent = valid ? fmtSigned(item.changePct, '%') : '--';
+    top.append(nameEl, pctEl);
+
+    const bot = document.createElement('div');
+    bot.className = 'ov-bond-cell-bot';
+    const valEl = document.createElement('span');
+    valEl.className = 'ov-bond-cell-val';
+    valEl.textContent = valid && Number.isFinite(Number(item.price))
+      ? `${Number(item.price).toFixed(3)}%`
+      : '--';
+    bot.appendChild(valEl);
+
+    if (spec.region === 'cn' && valid && Number.isFinite(Number(item.change))) {
+      const bpEl = document.createElement('span');
+      bpEl.className = `ov-bond-cell-bp ${directionOf(item.change)}`;
+      bpEl.textContent = fmtBp(item.change);
+      bot.appendChild(bpEl);
+    }
+
+    cell.append(top, bot);
+    (spec.region === 'cn' ? cnRow : usRow).appendChild(cell);
+  }
+  mobileEl.append(cnRow, usRow);
+}
+
+function renderRankList(container, items, { maxAbs, dirKind, fmtVal }) {
+  container.innerHTML = '';
+  if (!Array.isArray(items) || !items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ov-empty';
+    empty.textContent = '暂无数据';
+    container.appendChild(empty);
+    return;
+  }
+  const denom = Math.max(maxAbs || 0, 1e-6);
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'ov-rank-item';
+
+    const top = document.createElement('div');
+    top.className = 'ov-rank-top';
+
+    const nameNode = document.createElement(item.url ? 'a' : 'span');
+    nameNode.className = item.url ? 'ov-rank-name ov-link' : 'ov-rank-name';
+    nameNode.textContent = item.displayName;
+    nameNode.title = item.fullName || item.displayName;
+    if (item.url) {
+      nameNode.href = item.url;
+      nameNode.target = '_blank';
+      nameNode.rel = 'noopener noreferrer';
+    }
+
+    const valNode = document.createElement('span');
+    const dir = item.dir || dirKind;
+    valNode.className = `ov-rank-val ${dir}`;
+    valNode.textContent = fmtVal(item.value);
+
+    top.append(nameNode, valNode);
+
+    const barTrack = document.createElement('div');
+    barTrack.className = 'ov-rank-track';
+    const barFill = document.createElement('div');
+    barFill.className = `ov-rank-bar ${dir}`;
+    barFill.style.width = `${Math.max(6, Math.min(100, (Math.abs(item.value) / denom) * 100))}%`;
+    barTrack.appendChild(barFill);
+
+    row.append(top, barTrack);
+    container.appendChild(row);
+  }
+}
+
+function shortIndustryName(name) {
+  return String(name || '').replace(/行业$/, '');
+}
+
+function renderOverviewIndustries(industries) {
+  const upEl = document.getElementById('ov-ind-up');
+  const downEl = document.getElementById('ov-ind-down');
+  const dateEl = document.getElementById('ov-ind-date');
+  if (!upEl || !downEl) return;
+
+  // 仅比较 31 个中证行业（同属 A 股当日收盘口径），保证跨行业横向可比
+  const valid = (industries || []).filter(
+    (it) => it && it.group === 'cnIndex' && !it.error && Number.isFinite(Number(it.changePct))
+  );
+
+  if (dateEl) {
+    const sampleTime = valid.find((it) => it.time)?.time || '';
+    const m = sampleTime.match(/\d{4}-(\d{2}-\d{2})/);
+    dateEl.textContent = m ? `${m[1]} 收盘` : '今日涨跌 TOP3';
+  }
+
+  if (!valid.length) {
+    renderRankList(upEl, [], { maxAbs: 1, dirKind: 'up', fmtVal: (v) => fmtSigned(v, '%') });
+    renderRankList(downEl, [], { maxAbs: 1, dirKind: 'down', fmtVal: (v) => fmtSigned(v, '%') });
+    return;
+  }
+
+  const byDesc = [...valid].sort((a, b) => b.changePct - a.changePct);
+  const byAsc = [...valid].sort((a, b) => a.changePct - b.changePct);
+  const topUp = byDesc.slice(0, 3).map((it) => ({
+    displayName: shortIndustryName(it.name),
+    fullName: it.name,
+    value: Number(it.changePct),
+    dir: directionOf(it.changePct),
+    url: it.url,
+  }));
+  const topDown = byAsc.slice(0, 3).map((it) => ({
+    displayName: shortIndustryName(it.name),
+    fullName: it.name,
+    value: Number(it.changePct),
+    dir: directionOf(it.changePct),
+    url: it.url,
+  }));
+  const maxAbs = Math.max(...topUp.concat(topDown).map((x) => Math.abs(x.value)), 0.1);
+
+  renderRankList(upEl, topUp, { maxAbs, dirKind: 'up', fmtVal: (v) => fmtSigned(v, '%') });
+  renderRankList(downEl, topDown, { maxAbs, dirKind: 'down', fmtVal: (v) => fmtSigned(v, '%') });
+}
+
+function renderOverviewFundFlow(fundflow) {
+  const inEl = document.getElementById('ov-ff-in');
+  const outEl = document.getElementById('ov-ff-out');
+  if (!inEl || !outEl) return;
+
+  const today = fundflow && fundflow.today;
+  const inflow = (today && Array.isArray(today.inflow) ? today.inflow : []).slice(0, 3).map((b) => ({
+    displayName: b.name,
+    fullName: b.name,
+    value: Number(b.amount),
+    dir: 'up',
+  }));
+  const outflow = (today && Array.isArray(today.outflow) ? today.outflow : []).slice(0, 3).map((b) => ({
+    displayName: b.name,
+    fullName: b.name,
+    value: Number(b.amount),
+    dir: 'down',
+  }));
+  const maxAbs = Math.max(...inflow.concat(outflow).map((x) => Math.abs(x.value)), 1);
+
+  renderRankList(inEl, inflow, { maxAbs, dirKind: 'up', fmtVal: fmtYi });
+  renderRankList(outEl, outflow, { maxAbs, dirKind: 'down', fmtVal: fmtYi });
+}
+
+function renderOverview(payload) {
+  if (!payload) return;
+  renderOverviewIndices(payload.indices);
+  renderOverviewBonds(payload.indices, payload.usbond);
+  renderOverviewIndustries(payload.industries);
+  renderOverviewFundFlow(payload.fundflow);
+}
+
 /* ---------- 数据渲染 ---------- */
 
 /** 数据快照里的全部指标，按板块归组由 item.group 决定 */
@@ -882,6 +1407,7 @@ function applyPayload(payload, { fromCache = false } = {}) {
   const items = collectItems(payload);
 
   clearSkeletons();
+  renderOverview(payload);
   renderItems(items);
   renderFundFlow();
   updateStatus({ fromCache });

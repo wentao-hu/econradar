@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
-  <link rel="stylesheet" href="style.css?v=20261219" />
+  <link rel="stylesheet" href="style.css?v=20261219b" />
 </head>
 <body>
   <div class="app-shell">
@@ -30,7 +30,16 @@
       </div>
 
       <nav class="tabs" role="tablist" aria-label="页面切换">
-        <button class="tab active" data-page="market" role="tab" aria-selected="true">
+        <button class="tab active" data-page="overview" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="8" height="9" rx="1.5" />
+            <rect x="14" y="3" width="7" height="5" rx="1.5" />
+            <rect x="14" y="11" width="7" height="10" rx="1.5" />
+            <rect x="3" y="15" width="8" height="6" rx="1.5" />
+          </svg>
+          <span>概览</span>
+        </button>
+        <button class="tab" data-page="market" role="tab" aria-selected="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="3 17 9 11 13 15 21 7" />
             <polyline points="15 7 21 7 21 13" />
@@ -74,7 +83,104 @@
     </header>
 
     <main class="content">
-      <section class="page active" id="page-market" role="tabpanel" aria-label="市场概览">
+      <section class="page active" id="page-overview" role="tabpanel" aria-label="今日总览">
+        <div class="ov-layout">
+          <div class="ov-top">
+            <section class="ov-panel ov-panel-indices">
+              <div class="ov-head">
+                <div class="ov-head-left">
+                  <h2>核心指数</h2>
+                  <span class="ov-sub">国内 4 · 全球 5</span>
+                </div>
+                <button class="ov-more" type="button" data-jump-page="market">市场 ›</button>
+              </div>
+              <table class="ov-table ov-table-indices" aria-label="核心指数涨跌幅">
+                <thead>
+                  <tr>
+                    <th class="col-name">指数</th>
+                    <th class="col-num col-price">最新</th>
+                    <th class="col-num col-day">近1日</th>
+                    <th class="col-num">近1周</th>
+                    <th class="col-num">近1月</th>
+                  </tr>
+                </thead>
+                <tbody id="ov-indices-body">
+                  <tr><td colspan="5" class="ov-empty">加载中…</td></tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section class="ov-panel ov-panel-bonds">
+              <div class="ov-head">
+                <div class="ov-head-left">
+                  <h2>债券市场</h2>
+                  <span class="ov-sub" id="ov-bond-spread-inline">中债 · 美债</span>
+                </div>
+                <button class="ov-more" type="button" data-jump-page="market">市场 ›</button>
+              </div>
+              <table class="ov-table ov-table-bonds" aria-label="中美国债收益率">
+                <thead>
+                  <tr>
+                    <th class="col-name">品种</th>
+                    <th class="col-num">收益率</th>
+                    <th class="col-num">日变动</th>
+                    <th class="col-num">日涨跌</th>
+                  </tr>
+                </thead>
+                <tbody id="ov-bonds-body">
+                  <tr><td colspan="4" class="ov-empty">加载中…</td></tr>
+                </tbody>
+              </table>
+              <div class="ov-spread-bar" id="ov-bond-spread"></div>
+              <div class="ov-bond-matrix" id="ov-bonds-mobile" aria-label="债券收益率速览"></div>
+            </section>
+          </div>
+
+          <div class="ov-bottom">
+            <section class="ov-panel ov-panel-movers">
+              <div class="ov-head">
+                <div class="ov-head-left">
+                  <h2>行业表现</h2>
+                  <span class="ov-sub" id="ov-ind-date">今日涨跌 TOP3</span>
+                </div>
+                <button class="ov-more" type="button" data-jump-page="industry">全部 31 行业 ›</button>
+              </div>
+              <div class="ov-split">
+                <div class="ov-col">
+                  <div class="ov-col-head up"><span class="ov-dot"></span>领涨 TOP3</div>
+                  <div class="ov-rank-list" id="ov-ind-up"><div class="ov-empty">加载中…</div></div>
+                </div>
+                <div class="ov-col">
+                  <div class="ov-col-head down"><span class="ov-dot"></span>领跌 TOP3</div>
+                  <div class="ov-rank-list" id="ov-ind-down"><div class="ov-empty">加载中…</div></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="ov-panel ov-panel-flow">
+              <div class="ov-head">
+                <div class="ov-head-left">
+                  <h2>资金流向</h2>
+                  <span class="ov-sub">今日主力 TOP3</span>
+                </div>
+                <button class="ov-more" type="button" data-jump-page="fundflow">TOP10 ›</button>
+              </div>
+              <div class="ov-split">
+                <div class="ov-col">
+                  <div class="ov-col-head up"><span class="ov-dot"></span>净流入 TOP3</div>
+                  <div class="ov-rank-list" id="ov-ff-in"><div class="ov-empty">加载中…</div></div>
+                </div>
+                <div class="ov-col">
+                  <div class="ov-col-head down"><span class="ov-dot"></span>净流出 TOP3</div>
+                  <div class="ov-rank-list" id="ov-ff-out"><div class="ov-empty">加载中…</div></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-market" role="tabpanel" aria-label="市场概览" hidden>
         <div class="page-head">
           <div>
             <h1>市场概览</h1>
@@ -178,7 +284,16 @@
     </main>
 
     <nav class="bottom-nav" role="tablist" aria-label="页面切换">
-      <button class="bottom-tab active" data-page="market" role="tab" aria-selected="true">
+      <button class="bottom-tab active" data-page="overview" role="tab" aria-selected="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="8" height="9" rx="1.5" />
+          <rect x="14" y="3" width="7" height="5" rx="1.5" />
+          <rect x="14" y="11" width="7" height="10" rx="1.5" />
+          <rect x="3" y="15" width="8" height="6" rx="1.5" />
+        </svg>
+        <span>概览</span>
+      </button>
+      <button class="bottom-tab" data-page="market" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="3 17 9 11 13 15 21 7" />
           <polyline points="15 7 21 7 21 13" />
@@ -209,6 +324,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js?v=20261219"></script>
+  <script src="app.js?v=20261219b"></script>
 </body>
 </html>
