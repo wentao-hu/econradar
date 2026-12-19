@@ -1,8 +1,8 @@
 name: Update data & deploy Pages
 
 on:
-  # 定时抓取由 Cloudflare Worker（cron/）每 10 分钟调用 workflow_dispatch 驱动；
-  # 不再保留 Actions schedule，避免与 Worker 重叠触发并发取消。
+  # 日常行情已迁移至 Cloudflare Pages Functions（sync/api/data）在用户打开页面时按需抓取；
+  # 本工作流仅在代码 push 或手动触发时部署静态网页并产出兜底快照，不再 7x24 定时空跑。
   workflow_dispatch:
   push:
     branches: [main]
@@ -17,10 +17,10 @@ permissions:
   pages: write
   id-token: write
 
-# 改为排队而非强杀，避免产生 Run cancelled
+# 新触发时取消旧排队/卡住的部署，并启用新分组名绕开历史卡死的幽灵队列
 concurrency:
-  group: pages-deploy
-  cancel-in-progress: false
+  group: pages-deploy-v2
+  cancel-in-progress: true
 
 jobs:
   collect-and-deploy:

@@ -2,7 +2,7 @@ name = "econradar-cron"
 main = "src/index.js"
 compatibility_date = "2026-11-12"
 
-# 每 10 分钟触发一次 GitHub Actions 抓取（GitHub 自带的 schedule 对低频仓库
-# 实测 4-8 小时才触发一次，不可依赖）
+# 已停用 7x24 后台定时抓取：网页端已改为由 Cloudflare Pages Functions（sync/api/data）
+# 在用户实际打开且停留在页面时按需抓取并缓存 10 分钟，无人查看时零消耗。
 [triggers]
-crons = ["*/10 * * * *"]
+crons = []

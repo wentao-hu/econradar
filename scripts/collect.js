@@ -25,8 +25,10 @@ const { fetchIndices } = require('../lib/indices');
 const { fetchUsBond } = require('../lib/usbond');
 const { fetchUsMacro } = require('../lib/usmacro');
 const { fetchUsPce } = require('../lib/uspce');
-const { fetchIndustries } = require('../lib/industries');
+const { fetchIndustries, INDUSTRY_META } = require('../lib/industries');
 const { fetchFundFlow } = require('../lib/fundflow');
+
+const VALID_INDUSTRY_CODES = new Set(INDUSTRY_META.map((m) => m.code));
 
 const OUT_FILE = path.join(__dirname, '..', 'web', 'data', 'latest.json');
 const PREV_FILE = process.env.PREVIOUS_DATA || OUT_FILE;
@@ -45,7 +47,12 @@ function readPrevious() {
 /** 一组数据里至少有一条有效项才算抓取成功 */
 function hasUsableData(value) {
   if (Array.isArray(value)) return value.some((item) => item && !item.error);
-  return !!(value && Array.isArray(value.inflow) && Array.isArray(value.outflow));
+  return !!(
+    value &&
+    Array.isArray(value.inflow) &&
+    Array.isArray(value.outflow) &&
+    (value.inflow.length > 0 || value.outflow.length > 0)
+  );
 }
 
 /** 抓一个数据源；失败或空数据时短暂重试一次，再失败则回退到上一次结果 */
@@ -118,13 +125,21 @@ function beijingStamp(iso) {
 
 async function main() {
   const previous = readPrevious();
+  const prevIndustries =
+    previous && Array.isArray(previous.industries)
+      ? previous.industries.filter((it) => it && VALID_INDUSTRY_CODES.has(it.code))
+      : null;
 
   const [indices, usbond, usmacro, pce, industries] = await Promise.all([
     collectSource('indices', fetchIndices, previous),
     collectSource('usbond', fetchUsBond, previous),
     collectSource('usmacro', fetchUsMacro, previous),
     collectSource('pce', fetchUsPce, previous),
-    collectSource('industries', fetchIndustries, previous),
+    collectSource(
+      'industries',
+      () => fetchIndustries(prevIndustries),
+      prevIndustries ? { industries: prevIndustries } : null
+    ),
   ]);
   const ff = await collectFundFlow(previous);
 

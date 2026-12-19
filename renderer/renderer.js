@@ -2,7 +2,7 @@
 
 /* EconRadar 渲染进程：指数/大宗商品看板 */
 /* 约定：上涨红色、下跌绿色（A股惯例，见 style.css 的 --up/--down），数字前始终带 + / - 号 */
-/* 刷新策略：启动时自动拉取一次，之后仅在用户点击“刷新”时更新 */
+/* 刷新策略：窗口打开可见时自动拉取并每 10 分钟更新一次（市场/行业/资金同步），隐藏或关闭时停止更新；随时可手动点击“刷新” */
 /* 卡片顺序：同一栏目内可拖拽排序（左右/上下），顺序持久化到 localStorage；禁止跨栏目拖动 */
 
 const grids = {
@@ -12,7 +12,6 @@ const grids = {
   bond: document.getElementById('grid-bond'),
   commodity: document.getElementById('grid-commodity'),
   cnIndex: document.getElementById('grid-cn-index'),
-  cnCni: document.getElementById('grid-cn-cni'),
   usIndustry: document.getElementById('grid-us-industry'),
 };
 
@@ -345,6 +344,7 @@ function ensureCards(items) {
 
 const CACHE_KEY = 'econradar-last-data';
 let cacheShown = false; // 首屏是否已展示缓存数据（刷新失败时保留其时间戳）
+let validMetaCodes = null; // 当前版本静态元数据代码集合，用于过滤旧版本缓存中已删除的指标
 
 function fmtClock(iso) {
   return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false });
@@ -361,8 +361,10 @@ function loadCache() {
       typeof cached.fetchedAt === 'string' &&
       cached.data.every((it) => it && typeof it.code === 'string' && typeof it.group === 'string')
     ) {
-      // 过滤旧版本分组（如已拆分的 cnIndustry），避免缓存数据落到错误的网格
-      const data = cached.data.filter((it) => grids[it.group]);
+      // 过滤旧版本已移除的分组或已下线指标，避免僵尸卡片残留到网格中
+      const data = cached.data.filter(
+        (it) => grids[it.group] && (!validMetaCodes || validMetaCodes.has(it.code))
+      );
       if (data.length) return { ...cached, data };
     }
   } catch (_) { /* 缓存损坏时按无缓存处理 */ }
@@ -535,6 +537,28 @@ document
   );
 
 let refreshing = false;
+const AUTO_REFRESH_MS = 10 * 60 * 1000;
+let autoRefreshTimer = null;
+let lastRefreshAt = 0;
+
+function stopAutoRefresh() {
+  if (autoRefreshTimer) {
+    clearTimeout(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+}
+
+/** 仅在窗口可见停留时每 10 分钟自动刷新市场、行业与资金流向；窗口隐藏/最小化时停表 */
+function scheduleAutoRefresh() {
+  stopAutoRefresh();
+  if (document.hidden) return;
+  const elapsed = lastRefreshAt ? Date.now() - lastRefreshAt : 0;
+  const delay = Math.max(15 * 1000, AUTO_REFRESH_MS - elapsed);
+  autoRefreshTimer = setTimeout(() => {
+    autoRefreshTimer = null;
+    if (!document.hidden) refresh(true);
+  }, delay);
+}
 
 /**
  * 拉取全部数据并逐源渲染：哪个源先到就先更新哪组卡片。
@@ -544,12 +568,14 @@ let refreshing = false;
  * 到达即更新对应卡片，不阻塞用户。主进程 makeSharedFetch 的 inflight 复用
  * 保证并发请求不会重复抓取同一数据源。
  *
- * isManual=true（点击“刷新”或 Cmd/Ctrl+R）时绕过主进程预热结果缓存，强制重新抓取。
+ * isManual=true（点击“刷新”、Cmd/Ctrl+R 或每 10 分钟自动刷新）时绕过主进程预热结果缓存，强制重新抓取。
  */
 function refresh(isManual = false) {
   if (refreshing) return;
   refreshing = true;
   refreshBtn.disabled = true;
+  lastRefreshAt = Date.now();
+  scheduleAutoRefresh();
 
   // 本轮已到达的数据逐源累积，任一源到达即落缓存，下次启动才能完整先显
   const freshData = [];
@@ -618,6 +644,7 @@ async function bootstrap() {
   // 1) 用静态元数据立即渲染全部骨架卡片（loading 态），首屏不再空白
   try {
     const meta = await window.econ.getIndexMeta();
+    validMetaCodes = new Set(meta.map((m) => m.code));
     ensureCards(meta.map((m) => ({ ...m, name: m.fallbackName || m.name })));
   } catch (_) { /* 元数据不可用时静默降级为等数据到达再建卡 */ }
 
@@ -655,4 +682,16 @@ for (const grid of Object.values(grids)) setupGridDnd(grid);
 refreshBtn.addEventListener('click', () => refresh(true));
 // Cmd/Ctrl+R 快捷刷新（主进程 before-input-event 拦截后转发，避免触发页面 reload）
 window.econ.onRefresh(() => refresh(true));
+// 窗口隐藏时停止定时刷新，恢复可见且距上次已满 10 分钟时立刻补刷
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopAutoRefresh();
+    return;
+  }
+  if (!lastRefreshAt || Date.now() - lastRefreshAt >= AUTO_REFRESH_MS) {
+    refresh(true);
+  } else {
+    scheduleAutoRefresh();
+  }
+});
 bootstrap();

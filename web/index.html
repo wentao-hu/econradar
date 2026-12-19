@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=20261219" />
 </head>
 <body>
   <div class="app-shell">
@@ -58,10 +58,10 @@
       </nav>
 
       <div class="topbar-actions">
-        <span class="data-status" id="data-status" title="数据由 GitHub Actions 定时抓取">
+        <span class="data-status" id="data-status" title="仅在页面打开可见时按需抓取，无人查看不更新">
           <span class="status-dot" id="status-dot"></span>
           <span class="status-text" id="update-time">加载中…</span>
-          <span class="status-hint" id="status-hint">每 15 分钟自动更新</span>
+          <span class="status-hint" id="status-hint">每 10 分钟按需更新</span>
         </span>
         <button class="refresh-btn" id="refresh-btn" title="重新加载最新数据" aria-label="刷新数据">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -114,7 +114,7 @@
         <div class="page-head">
           <div>
             <h1>行业概览</h1>
-            <p>中证、国证与美国行业指数</p>
+            <p>中证与美国行业指数</p>
           </div>
           <span class="page-badge" id="industry-count"></span>
         </div>
@@ -127,10 +127,6 @@
         <section class="group">
           <h2 class="section-title">中证行业</h2>
           <div id="grid-cn-index" class="grid"></div>
-        </section>
-        <section class="group">
-          <h2 class="section-title">国证行业</h2>
-          <div id="grid-cn-cni" class="grid"></div>
         </section>
         <section class="group">
           <h2 class="section-title">美国行业</h2>
@@ -213,6 +209,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=20261219"></script>
 </body>
 </html>

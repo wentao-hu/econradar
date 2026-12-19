@@ -14,8 +14,9 @@
 </head>
 <body>
   <main>
-    <h1>EconRadar Sync API</h1>
-    <p>用于 EconRadar 网页版跨设备同步卡片排序。</p>
+    <h1>EconRadar Sync &amp; Data API</h1>
+    <p>用于 EconRadar 网页版跨设备同步卡片排序与按需抓取行情快照。</p>
+    <p><code>GET /api/data</code> 按需获取全站数据（10 分钟内复用缓存，<code>?force=1</code> 强制刷新，无人访问不抓取）。</p>
     <p><code>GET /api/order</code> 读取排序快照，<code>PUT /api/order</code> 保存排序快照。</p>
   </main>
 </body>

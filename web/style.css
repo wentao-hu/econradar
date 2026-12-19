@@ -1082,8 +1082,8 @@ svg {
   .ff-section-head h2 { font-size: 12.5px; }
   .ff-total { font-size: 11px; }
   .ff-row { gap: 8px; padding: 7px 0; }
-  .ff-name { width: 70px; font-size: 11.5px; }
-  .ff-value { width: 62px; font-size: 11.5px; }
+  .ff-name { width: 82px; font-size: 11.5px; }
+  .ff-value { width: 60px; font-size: 11.5px; }
   .ff-track { height: 11px; }
 
   .ff-toolbar { margin-bottom: 12px; gap: 8px; }
@@ -1098,7 +1098,7 @@ svg {
 
 @media (max-width: 359px) {
   :root { --grid-cols: 2; --title-size: 12.5px; --pill-size: 14px; }
-  .ff-name { width: 62px; }
+  .ff-name { width: 70px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

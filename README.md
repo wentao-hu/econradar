@@ -8,16 +8,16 @@
 
 - 桌面端：顶部导航 + 自适应卡片网格
 - 移动端：底部 Tab 栏 + 双列卡片，适配安全区
-- 数据由 Cloudflare Worker（`cron/`）每 10 分钟触发 GitHub Actions 抓取一次，页面上的「刷新」读取最新快照
+- 数据更新：**按需抓取，无人打开页面时不更新任何数据**；电脑端/手机端打开且停留可见时，由 Cloudflare Pages Functions（`sync/functions/api/data.js` + KV）按需抓取并缓存 10 分钟，前端每 10 分钟自动拉取一次（切后台/关闭即停），点击「刷新」可强制即时更新
 
-网页是纯静态站点，通过 GitHub Actions 直接发布到 GitHub Pages。行情接口校验 Referer
-且不返回 CORS 头，浏览器无法直连，因此由 Actions 在服务端抓取后生成
-`web/data/latest.json`，前端只读这份快照。
+静态页面托管在 GitHub Pages，行情与资金流向接口通过 Cloudflare Pages Functions
+（`https://econradar-sync.pages.dev/api/data`）在服务端代理抓取并带 CORS 返回，
+同源 `web/data/latest.json` 仅作主接口异常时的兜底快照。
 
 ### 本地预览
 
 ```bash
-node scripts/collect.js          # 抓取数据，输出 web/data/latest.json
+node scripts/collect.js          # 抓取兜底快照，输出 web/data/latest.json
 cd web && python3 -m http.server 8899
 ```
 
@@ -25,31 +25,22 @@ cd web && python3 -m http.server 8899
 
 ### 数据采集
 
-`scripts/collect.js` 复用 `lib/` 下的数据源（与 Electron 版同一套解析逻辑），
-任一数据源抓取失败时沿用上次快照；`PREVIOUS_DATA` 环境变量可指定历史快照路径。
+`sync/functions/api/data.js` 与 `scripts/collect.js` 共用 `lib/` 下的数据源（与 Electron 版同一套解析逻辑），
+任一数据源抓取失败时沿用上次快照。
 
 ### 部署
 
-`.github/workflows/deploy-pages.yml` 在定时调度（`workflow_dispatch`）或网页代码变更（`push`）时：
-
-1. 从线上站点恢复上次快照，作为单源失败时的回退；
-2. 运行 `scripts/collect.js`；
-3. 通过 `actions/upload-pages-artifact` 与 `actions/deploy-pages` 直接发布 `web/` 到 GitHub Pages（自动刷新遇临时故障时自动重试并静默跳过，避免失败告警邮件）。
-
-### 跨设备排序同步
-
-卡片排序除保存在本机 `localStorage` 外，还会同步到 Cloudflare Pages Functions + KV：
-
-- API：`https://econradar-sync.pages.dev/api/order`（固定共享 key）
-- 源码：`sync/`
-- 部署：
+1. **静态网页**（`.github/workflows/deploy-pages.yml`）：仅在代码 `push` 到 `main`（或手动 `workflow_dispatch`）时产出兜底快照并部署 `web/` 到 GitHub Pages，不再 7×24 定时空跑；
+2. **按需数据 API & 排序同步**（`sync/`）：
 
 ```bash
 cd sync
 npx wrangler pages deploy public --project-name econradar-sync --branch main
 ```
 
-拖拽结束后约 0.8 秒上传；页面每 30 秒拉取一次远端顺序，远端较新时自动覆盖本机顺序。
+API：
+- `GET https://econradar-sync.pages.dev/api/data`（10 分钟内跨设备共享缓存，`?force=1` 强制刷新）
+- `GET/PUT https://econradar-sync.pages.dev/api/order`（跨设备排序同步；拖拽结束后约 0.8 秒上传，页面可见时每 30 秒拉取一次）
 
 ## Electron 版（保留）
 

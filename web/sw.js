@@ -3,7 +3,7 @@
 /* 最小 Service Worker：满足 Chrome 安装为应用的条件，并提供离线兜底。
    在线时始终网络优先，部署更新能立即生效；断网时回退到上次缓存。 */
 
-const CACHE = 'econradar-pwa-v1';
+const CACHE = 'econradar-pwa-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -43,9 +43,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 静态资源：网络优先，缓存兜底
+  // 静态资源：网络优先并做 ETag 校验（cache: 'no-cache'），确保 Mac/手机端发版后立即生效；断网回退缓存
+  const isAsset =
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css');
+  const netReq = isAsset ? new Request(req, { cache: 'no-cache' }) : req;
   event.respondWith(
-    fetch(req)
+    fetch(netReq)
       .then((res) => {
         if (res.ok) {
           caches.open(CACHE).then((cache) => cache.put(req, res.clone()));
