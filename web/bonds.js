@@ -35,9 +35,10 @@ const GROUP_COLS = {
 };
 
 const params = new URLSearchParams(location.search);
-const initParam = (params.get('bond') || 'cn10').split(',').filter((k) => BONDS[k]);
-let selectedBonds = initParam.length ? [...new Set(initParam)] : ['cn10'];
-let activeGroup = BONDS[selectedBonds[0]].group;
+const hasBondParam = params.has('bond');
+const parsedParam = (params.get('bond') || '').split(',').filter((k) => BONDS[k]);
+let selectedBonds = hasBondParam ? [...new Set(parsedParam)] : ['cn10'];
+let activeGroup = selectedBonds.length ? BONDS[selectedBonds[0]].group : 'cn';
 let rangeDays = 65;
 let rawRows = [];
 let chartModel = null;
@@ -127,13 +128,53 @@ function syncPickerUI() {
   });
   const allBtn = document.getElementById('select-all-btn');
   if (allBtn) {
-    allBtn.textContent = keys.length === BOND_KEYS.length ? '仅看中债10Y' : '全选 5 项对比';
+    allBtn.textContent = keys.length === BOND_KEYS.length ? '清空选择' : '全选 5 项对比';
   }
+}
+
+function drawEmptySvgChart() {
+  const rect = chartSvg.getBoundingClientRect();
+  const W = Math.max(280, Math.round(rect.width || chartSvg.clientWidth || 640));
+  const H = Math.max(180, Math.round(rect.height || chartSvg.clientHeight || 240));
+  chartSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  const padL = 20;
+  const padR = 20;
+  const padT = 20;
+  const padB = 24;
+  const ch = H - padT - padB;
+  const fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif';
+  let grid = '';
+  for (let i = 0; i <= 4; i += 1) {
+    const y = padT + (ch * i) / 4;
+    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(15,23,42,0.06)" stroke-width="1"/>`;
+  }
+  chartSvg.innerHTML =
+    grid +
+    `<text x="${(W / 2).toFixed(1)}" y="${(H / 2 + 4).toFixed(1)}" text-anchor="middle" fill="#94a3b8" font-size="${W < 440 ? 12 : 13}" font-family='${fontFamily}'>点击上方按钮选择国债收益率曲线</text>`;
+  chartModel = null;
 }
 
 function renderHeroAndChart() {
   syncPickerUI();
   const keys = orderedSelected();
+  const singleEl = document.getElementById('hero-single');
+  const multiEl = document.getElementById('hero-multi');
+  const emptyEl = document.getElementById('hero-empty');
+  const spanEl = document.getElementById('chart-span');
+
+  popoverEl.hidden = true;
+
+  if (keys.length === 0) {
+    singleEl.hidden = true;
+    multiEl.hidden = true;
+    emptyEl.hidden = false;
+    spanEl.textContent = '';
+    drawEmptySvgChart();
+    return;
+  }
+  emptyEl.hidden = true;
+
   const maps = {};
   for (const k of keys) maps[k] = buildBondMap(k);
 
@@ -144,10 +185,6 @@ function renderHeroAndChart() {
   }
   const allDates = Array.from(dateSet).sort();
   const dates = allDates.slice(-rangeDays);
-
-  const singleEl = document.getElementById('hero-single');
-  const multiEl = document.getElementById('hero-multi');
-  const spanEl = document.getElementById('chart-span');
 
   if (keys.length === 1) {
     singleEl.hidden = false;
@@ -170,7 +207,7 @@ function renderHeroAndChart() {
     singleEl.hidden = true;
     multiEl.hidden = false;
     const titleEl = document.getElementById('hero-multi-title');
-    titleEl.innerHTML = `已选 ${keys.length} 项国债走势对比<span class="hero-multi-sub">点击上方按钮可自由增减</span>`;
+    titleEl.innerHTML = `已选 ${keys.length} 项国债走势对比<span class="hero-multi-sub">点击上方按钮可增减或清空</span>`;
     const chipsEl = document.getElementById('multi-chips');
     chipsEl.innerHTML = '';
     for (const k of keys) {
@@ -178,25 +215,33 @@ function renderHeroAndChart() {
       const latest = maps[k].list[maps[k].list.length - 1];
       const chip = document.createElement('div');
       chip.className = 'multi-chip';
+
+      const row1 = document.createElement('div');
+      row1.className = 'mc-row1';
       const dot = document.createElement('span');
       dot.className = 'dot';
       dot.style.background = spec.color;
       const name = document.createElement('span');
       name.className = 'mc-name';
       name.textContent = spec.short;
+      row1.append(dot, name);
+
+      const row2 = document.createElement('div');
+      row2.className = 'mc-row2';
       const val = document.createElement('span');
       val.className = 'mc-val';
       val.textContent = latest ? `${latest.value.toFixed(spec.digits)}%` : '--';
       const bp = document.createElement('span');
       bp.className = `mc-bp ${latest ? dirOf(latest.bp) : 'flat'}`;
       bp.textContent = latest ? fmtBp(latest.bp) : '--';
-      chip.append(dot, name, val, bp);
+      row2.append(val, bp);
+
+      chip.append(row1, row2);
       chipsEl.appendChild(chip);
     }
   }
 
   spanEl.textContent = dates.length ? `${dates[0]} ~ ${dates[dates.length - 1]}` : '';
-  popoverEl.hidden = true;
   drawMultiSvgChart(keys, dates, maps);
 }
 
@@ -321,8 +366,9 @@ function inspectAtClientX(clientX) {
     cross.setAttribute('visibility', 'visible');
   }
 
-  // 构建气泡内容：展示当前选中日期与全部已选国债的收盘值及当日 BP（红涨绿跌）
+  // 构建气泡内容：每个债券严格两行（行1 颜色+名字；行2 收益率+正负 BP）
   popoverEl.innerHTML = '';
+  popoverEl.classList.toggle('is-single', keys.length === 1);
   const head = document.createElement('div');
   head.className = 'pop-date';
   const dateSpan = document.createElement('span');
@@ -352,18 +398,18 @@ function inspectAtClientX(clientX) {
     const row = document.createElement('div');
     row.className = 'pop-row';
 
-    const left = document.createElement('span');
-    left.className = 'pop-left';
+    const line1 = document.createElement('div');
+    line1.className = 'pop-line1';
     const d = document.createElement('span');
     d.className = 'pop-dot';
     d.style.background = spec.color;
     const nm = document.createElement('span');
     nm.className = 'pop-name';
     nm.textContent = spec.short;
-    left.append(d, nm);
+    line1.append(d, nm);
 
-    const right = document.createElement('span');
-    right.className = 'pop-right';
+    const line2 = document.createElement('div');
+    line2.className = 'pop-line2';
     const val = document.createElement('span');
     val.className = 'pop-val';
     val.textContent = point ? `${point.value.toFixed(spec.digits)}%` : '休市';
@@ -371,9 +417,9 @@ function inspectAtClientX(clientX) {
     const dir = point ? dirOf(point.bp) : 'flat';
     bp.className = `pop-bp ${dir}`;
     bp.textContent = point ? fmtBp(point.bp) : '--';
-    right.append(val, bp);
+    line2.append(val, bp);
 
-    row.append(left, right);
+    row.append(line1, line2);
     list.appendChild(row);
   }
   popoverEl.appendChild(list);
@@ -382,7 +428,7 @@ function inspectAtClientX(clientX) {
   // 桌面端智能左右避让浮动定位；手机端由 CSS position: static 固定在图表上方不遮挡手指
   if (window.innerWidth > 600) {
     const boxRect = document.getElementById('chart-box').getBoundingClientRect();
-    const popW = popoverEl.offsetWidth || 230;
+    const popW = popoverEl.offsetWidth || (keys.length === 1 ? 178 : 316);
     const anchorX = rect.left - boxRect.left + (cx / W) * rect.width;
     const placeRight = anchorX + 14 + popW <= boxRect.width - 4;
     const leftPx = placeRight ? anchorX + 14 : Math.max(4, anchorX - 14 - popW);
@@ -485,22 +531,21 @@ function renderTable() {
 }
 
 function updateUrlQuery() {
-  history.replaceState(null, '', `?bond=${orderedSelected().join(',')}`);
+  const joined = orderedSelected().join(',');
+  history.replaceState(null, '', `?bond=${joined}`);
 }
 
 document.querySelectorAll('.bond-tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     const key = btn.dataset.bond;
     if (selectedBonds.includes(key)) {
-      // 至少保留 1 只品种，防止折线图清空
-      if (selectedBonds.length <= 1) return;
+      // 允许取消到 0 个债券，此时折线图保持空白画布
       selectedBonds = selectedBonds.filter((k) => k !== key);
     } else {
       selectedBonds = [...selectedBonds, key];
       activeGroup = BONDS[key].group;
     }
-    // 若当前表格国家下无任何选中项，自动切到已选品种所在国家
-    if (!selectedBonds.some((k) => BONDS[k].group === activeGroup)) {
+    if (selectedBonds.length && !selectedBonds.some((k) => BONDS[k].group === activeGroup)) {
       activeGroup = BONDS[selectedBonds[0]].group;
     }
     updateUrlQuery();
@@ -511,8 +556,7 @@ document.querySelectorAll('.bond-tab').forEach((btn) => {
 
 document.getElementById('select-all-btn').addEventListener('click', () => {
   if (selectedBonds.length === BOND_KEYS.length) {
-    selectedBonds = ['cn10'];
-    activeGroup = 'cn';
+    selectedBonds = [];
   } else {
     selectedBonds = [...BOND_KEYS];
   }
