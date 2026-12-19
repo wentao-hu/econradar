@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
-  <link rel="stylesheet" href="style.css?v=20261219b" />
+  <link rel="stylesheet" href="style.css?v=20261219c" />
 </head>
 <body>
   <div class="app-shell">
@@ -32,10 +32,9 @@
       <nav class="tabs" role="tablist" aria-label="页面切换">
         <button class="tab active" data-page="overview" role="tab" aria-selected="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="8" height="9" rx="1.5" />
-            <rect x="14" y="3" width="7" height="5" rx="1.5" />
-            <rect x="14" y="11" width="7" height="10" rx="1.5" />
-            <rect x="3" y="15" width="8" height="6" rx="1.5" />
+            <path d="M12 14l4-4" />
+            <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+            <circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none" />
           </svg>
           <span>概览</span>
         </button>
@@ -48,10 +47,9 @@
         </button>
         <button class="tab" data-page="industry" role="tab" aria-selected="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="7" rx="1.5" />
-            <rect x="14" y="3" width="7" height="7" rx="1.5" />
-            <rect x="3" y="14" width="7" height="7" rx="1.5" />
-            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            <polygon points="12 3 2 8.5 12 14 22 8.5 12 3" />
+            <polyline points="2 13.5 12 19 22 13.5" />
+            <polyline points="2 18.5 12 23 22 18.5" />
           </svg>
           <span>行业</span>
         </button>
@@ -114,7 +112,7 @@
               <div class="ov-head">
                 <div class="ov-head-left">
                   <h2>债券市场</h2>
-                  <span class="ov-sub" id="ov-bond-spread-inline">中债 · 美债</span>
+                  <span class="ov-sub">中债 · 美债</span>
                 </div>
                 <button class="ov-more" type="button" data-jump-page="market">市场 ›</button>
               </div>
@@ -131,7 +129,6 @@
                   <tr><td colspan="4" class="ov-empty">加载中…</td></tr>
                 </tbody>
               </table>
-              <div class="ov-spread-bar" id="ov-bond-spread"></div>
               <div class="ov-bond-matrix" id="ov-bonds-mobile" aria-label="债券收益率速览"></div>
             </section>
           </div>
@@ -286,10 +283,9 @@
     <nav class="bottom-nav" role="tablist" aria-label="页面切换">
       <button class="bottom-tab active" data-page="overview" role="tab" aria-selected="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="8" height="9" rx="1.5" />
-          <rect x="14" y="3" width="7" height="5" rx="1.5" />
-          <rect x="14" y="11" width="7" height="10" rx="1.5" />
-          <rect x="3" y="15" width="8" height="6" rx="1.5" />
+          <path d="M12 14l4-4" />
+          <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+          <circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none" />
         </svg>
         <span>概览</span>
       </button>
@@ -302,10 +298,9 @@
       </button>
       <button class="bottom-tab" data-page="industry" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="7" height="7" rx="1.5" />
-          <rect x="14" y="3" width="7" height="7" rx="1.5" />
-          <rect x="3" y="14" width="7" height="7" rx="1.5" />
-          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          <polygon points="12 3 2 8.5 12 14 22 8.5 12 3" />
+          <polyline points="2 13.5 12 19 22 13.5" />
+          <polyline points="2 18.5 12 23 22 18.5" />
         </svg>
         <span>行业</span>
       </button>
@@ -324,6 +319,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js?v=20261219b"></script>
+  <script src="app.js?v=20261219c"></script>
 </body>
 </html>

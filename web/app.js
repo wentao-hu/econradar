@@ -74,11 +74,20 @@ let ctxMenuEl = null;
 let ctxMoveBtn = null;
 let ctxTargetCard = null;
 
-/* ---------- 页面切换 ---------- */
+/* ---------- 页面切换与回退链路 ---------- */
 
-function switchPage(page, { updateHash = true } = {}) {
+let currentPage = 'overview';
+let pageInitialized = false;
+let historyDepth = 0;
+
+function switchPage(page, { historyMode = 'push' } = {}) {
   closeContextMenu();
   if (!pages[page]) page = 'overview';
+
+  const samePage = pageInitialized && page === currentPage;
+  currentPage = page;
+  pageInitialized = true;
+
   for (const [key, el] of Object.entries(pages)) el.hidden = key !== page;
   document.body.dataset.page = page;
   for (const btn of tabButtons) {
@@ -86,7 +95,14 @@ function switchPage(page, { updateHash = true } = {}) {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
   }
-  if (updateHash) history.replaceState(null, '', `#${page}`);
+
+  if (historyMode === 'replace') {
+    historyDepth = 0;
+    history.replaceState({ page, depth: 0 }, '', `#${page}`);
+  } else if (historyMode === 'push' && !samePage) {
+    historyDepth += 1;
+    history.pushState({ page, depth: historyDepth }, '', `#${page}`);
+  }
 
   // 切页回到顶部
   const rootEl = document.documentElement;
@@ -101,22 +117,90 @@ function switchPage(page, { updateHash = true } = {}) {
 }
 
 for (const btn of tabButtons) {
-  btn.addEventListener('click', () => switchPage(btn.dataset.page));
+  btn.addEventListener('click', () => switchPage(btn.dataset.page, { historyMode: 'push' }));
 }
 
 document.querySelectorAll('[data-jump-page]').forEach((btn) => {
-  btn.addEventListener('click', () => switchPage(btn.dataset.jumpPage));
+  btn.addEventListener('click', () => switchPage(btn.dataset.jumpPage, { historyMode: 'push' }));
 });
 
-// 首屏固定进「概览」：浏览器 / 移动端恢复会话时地址栏可能残留其他 hash，
-// 不沿用 hash，保证每次打开先一眼看到全市场总览
-switchPage('overview');
+// 首屏固定进「概览」，建立初始历史栈基准；后续跳去市场/行业/资金时压栈，
+// 手机左边缘右滑、浏览器/系统返回键及页内右滑手势均可直接回退到上一页（概览）
+switchPage('overview', { historyMode: 'replace' });
 
-// 支持浏览器前进/后退与手动改 hash 切页
+window.addEventListener('popstate', (e) => {
+  const st = e.state && typeof e.state === 'object' ? e.state : null;
+  const target = (st && st.page) || location.hash.replace('#', '') || 'overview';
+  if (st && typeof st.depth === 'number') historyDepth = st.depth;
+  else historyDepth = Math.max(0, historyDepth - 1);
+  switchPage(pages[target] ? target : 'overview', { historyMode: 'none' });
+});
+
+// 支持手动改 hash 切页
 window.addEventListener('hashchange', () => {
-  const page = location.hash.replace('#', '');
-  if (pages[page]) switchPage(page, { updateHash: false });
+  const page = location.hash.replace('#', '') || 'overview';
+  if (pages[page] && page !== currentPage) switchPage(page, { historyMode: 'none' });
 });
+
+// 移动端页内右滑返回（补充原生边缘右滑，适配 PWA 独立窗口及屏幕中部右滑回退）
+let swipeStart = null;
+document.addEventListener(
+  'touchstart',
+  (e) => {
+    if (currentPage === 'overview' || isDragging || e.touches.length !== 1) {
+      swipeStart = null;
+      return;
+    }
+    const t = e.touches[0];
+    // 避开最左 24px（留给系统原生左边缘手势触发 popstate，防止双重触发连退两步）
+    if (t.clientX < 24 || t.clientX > window.innerWidth * 0.72) {
+      swipeStart = null;
+      return;
+    }
+    swipeStart = { x: t.clientX, y: t.clientY, time: Date.now() };
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    if (!swipeStart) return;
+    if (isDragging || e.touches.length !== 1) {
+      swipeStart = null;
+      return;
+    }
+    const t = e.touches[0];
+    const dy = Math.abs(t.clientY - swipeStart.y);
+    const dx = t.clientX - swipeStart.x;
+    if (dy > 44 || dx < -12) swipeStart = null;
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  'touchend',
+  (e) => {
+    if (!swipeStart || isDragging || currentPage === 'overview') {
+      swipeStart = null;
+      return;
+    }
+    const t = e.changedTouches[0];
+    const dx = t.clientX - swipeStart.x;
+    const dy = Math.abs(t.clientY - swipeStart.y);
+    const dt = Date.now() - swipeStart.time;
+    swipeStart = null;
+
+    if (dx >= 72 && dy <= 42 && dx > dy * 1.8 && dt <= 500) {
+      if (historyDepth > 0) {
+        history.back();
+      } else {
+        switchPage('overview', { historyMode: 'replace' });
+      }
+    }
+  },
+  { passive: true }
+);
 
 /* ---------- 格式化 ---------- */
 
@@ -1124,8 +1208,6 @@ function renderOverviewIndices(indices) {
 function renderOverviewBonds(indices, usbond) {
   const tbody = document.getElementById('ov-bonds-body');
   const mobileEl = document.getElementById('ov-bonds-mobile');
-  const spreadBar = document.getElementById('ov-bond-spread');
-  const spreadInline = document.getElementById('ov-bond-spread-inline');
   if (!tbody || !mobileEl) return;
 
   const byCode = new Map(
@@ -1133,36 +1215,6 @@ function renderOverviewBonds(indices, usbond) {
       .filter((it) => it && it.code)
       .map((it) => [it.code, it])
   );
-
-  // 中美 10Y 利差（中债10Y - 美债10Y）
-  const cn10 = byCode.get('globalbd_cn10yt');
-  const us10 = byCode.get('globalbd_us10yt');
-  let spreadText = '';
-  if (
-    cn10 && !cn10.error && Number.isFinite(Number(cn10.price)) &&
-    us10 && !us10.error && Number.isFinite(Number(us10.price))
-  ) {
-    const diffBp = (Number(cn10.price) - Number(us10.price)) * 100;
-    const sign = diffBp > 0 ? '+' : '-';
-    spreadText = `中美10Y利差 ${sign}${Math.abs(diffBp).toFixed(0)}bp`;
-  }
-  if (spreadInline) spreadInline.textContent = spreadText || '中债 · 美债';
-  if (spreadBar) {
-    spreadBar.textContent = '';
-    if (spreadText) {
-      const label = document.createElement('span');
-      label.className = 'ov-spread-label';
-      label.textContent = '中美 10Y 利差';
-      const val = document.createElement('span');
-      val.className = 'ov-spread-val';
-      const diffPct = Number(cn10.price) - Number(us10.price);
-      val.textContent = `${fmtSigned(diffPct, '%', 2)}（${fmtBp(diffPct)}）`;
-      spreadBar.append(label, val);
-      spreadBar.hidden = false;
-    } else {
-      spreadBar.hidden = true;
-    }
-  }
 
   // 桌面端：5 行报价表
   tbody.innerHTML = '';

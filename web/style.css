@@ -883,7 +883,7 @@ svg {
 .ov-table-indices .col-day { width: 20%; }
 
 .ov-table-bonds .col-name { width: 29%; }
-.ov-table-bonds tbody td { padding: 11px 4px; }
+.ov-table-bonds tbody td { padding: 14px 4px; }
 .ov-table-bonds .ov-yield { font-weight: 700; color: var(--text); font-size: 13.5px; }
 .ov-table-bonds .ov-bp { font-size: 12px; font-weight: 500; }
 
@@ -917,27 +917,6 @@ svg {
 .ov-pct.up, .ov-bp.up, .ov-rank-val.up, .ov-bond-cell-pct.up, .ov-bond-cell-bp.up { color: var(--up); }
 .ov-pct.down, .ov-bp.down, .ov-rank-val.down, .ov-bond-cell-pct.down, .ov-bond-cell-bp.down { color: var(--down); }
 .ov-pct.flat, .ov-bp.flat, .ov-rank-val.flat, .ov-bond-cell-pct.flat, .ov-bond-cell-bp.flat { color: var(--flat); }
-
-.ov-spread-bar {
-  margin-top: auto;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border-strong);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.ov-spread-label {
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
-.ov-spread-val {
-  color: var(--text);
-  font-weight: 700;
-}
 
 /* 债券手机矩阵：桌面端隐藏 */
 .ov-bond-matrix {
@@ -1518,8 +1497,7 @@ svg {
   .ov-pct { font-size: 10.5px; }
 
   /* 手机端债券改为 2+3 紧凑报价矩阵，省下 45px 给首屏一屏展示 */
-  .ov-table-bonds,
-  .ov-spread-bar {
+  .ov-table-bonds {
     display: none;
   }
 
