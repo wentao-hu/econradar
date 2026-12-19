@@ -88,17 +88,20 @@
       position: sticky; top: 0; background: var(--card); z-index: 2;
       padding: 8px 4px; border-bottom: 1px solid var(--border-strong);
       font-size: 11px; font-weight: 600; color: var(--dim); text-align: right; white-space: nowrap;
+      width: 19%;
     }
-    thead th:first-child { text-align: left; width: 28%; }
+    thead th:first-child { text-align: left; width: 24%; }
     tbody td {
       padding: 8px 4px; border-bottom: 1px solid var(--border);
       font-size: 12px; text-align: right; white-space: nowrap; color: var(--sec);
+      vertical-align: middle; overflow: hidden; text-overflow: ellipsis;
     }
     tbody td:first-child { text-align: left; color: var(--text); font-weight: 500; }
     tbody tr:last-child td { border-bottom: none; }
     th.hl, td.hl { background: var(--accent-soft); color: var(--text); font-weight: 700; }
     th.hl { color: var(--accent); }
-    .bp-sub { display: inline-block; margin-left: 3px; font-size: 10.5px; font-weight: 600; }
+    .cell-val { display: block; line-height: 1.2; }
+    .bp-sub { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 600; line-height: 1.1; }
     .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--flat); }
     .foot-note { font-size: 11px; color: var(--dim); line-height: 1.5; padding: 0 4px; }
     .empty { padding: 36px 0; text-align: center; font-size: 13px; color: var(--dim); }
@@ -107,12 +110,15 @@
       .topbar h1 { font-size: 14px; }
       .pc-link { font-size: 11px; padding: 4px 7px; }
       .wrap { padding: 10px 10px 0; gap: 10px; }
-      .card { padding: 12px 12px; border-radius: 14px; }
+      .card { padding: 12px 10px; border-radius: 14px; }
       .hero-val { font-size: 24px; }
       .bond-tab { font-size: 11px; padding: 6px 2px; }
       .chart-svg { height: 180px; }
-      tbody td { font-size: 11.5px; padding: 7px 3px; }
       thead th { font-size: 10.5px; padding: 7px 3px; }
+      thead th:first-child { width: 25%; }
+      thead th:not(:first-child) { width: 18.75%; }
+      tbody td { font-size: 11px; padding: 6px 3px; }
+      .bp-sub { font-size: 9.5px; margin-top: 1.5px; }
     }
   </style>
 </head>
@@ -174,6 +180,6 @@
     </p>
   </main>
 
-  <script src="bonds.js?v=20261219e"></script>
+  <script src="bonds.js?v=20261219f"></script>
 </body>
 </html>

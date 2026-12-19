@@ -279,7 +279,10 @@ function renderTable() {
       if (val == null) {
         td.textContent = '--';
       } else {
-        td.textContent = `${val.toFixed(c.digits)}%`;
+        const valSpan = document.createElement('span');
+        valSpan.className = 'cell-val';
+        valSpan.textContent = `${val.toFixed(c.digits)}%`;
+        td.appendChild(valSpan);
         if (isHl && bpByDate.has(date)) {
           const bp = bpByDate.get(date);
           const span = document.createElement('span');
