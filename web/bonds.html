@@ -17,6 +17,7 @@
       --down: #16a34a; --down-bg: rgba(22, 163, 74, 0.09);
       --flat: #64748b; --flat-bg: rgba(100, 116, 139, 0.12);
       --shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      --shadow-pop: 0 12px 28px -10px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.06);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -29,7 +30,7 @@
     .topbar {
       position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
       padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
-      background: rgba(238, 241, 246, 0.86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      background: rgba(238, 241, 246, 0.88); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border);
     }
     .back-btn {
@@ -45,40 +46,102 @@
     }
     .pc-link:hover { color: var(--accent); border-color: var(--accent); }
     .wrap { max-width: 920px; margin: 0 auto; padding: 14px 14px 0; display: flex; flex-direction: column; gap: 12px; }
+
+    /* 多选债券胶囊栏 */
+    .picker-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .bond-tabs {
-      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
-      background: rgba(148, 163, 184, 0.16); padding: 4px; border-radius: 12px;
+      flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
     }
     .bond-tab {
-      padding: 7px 4px; border-radius: 9px; font-size: 12px; font-weight: 600; color: var(--sec);
-      text-align: center; white-space: nowrap; transition: background 0.15s, color 0.15s;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 6px; border-radius: 11px; font-size: 12.5px; font-weight: 600; color: var(--sec);
+      background: rgba(255, 255, 255, 0.58); border: 1px solid var(--border);
+      white-space: nowrap; transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
     }
-    .bond-tab.active { background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
+    .bond-tab .swatch {
+      width: 8px; height: 8px; border-radius: 50%; flex: none; opacity: 0.35;
+      background: var(--series-color, var(--dim)); transition: opacity 0.15s, transform 0.15s;
+    }
+    .bond-tab.active {
+      background: var(--card); color: var(--text);
+      border-color: var(--series-color, var(--accent));
+      box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.22);
+    }
+    .bond-tab.active .swatch { opacity: 1; transform: scale(1.1); }
+    .select-all-btn {
+      flex: none; padding: 8px 11px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      color: var(--sec); background: var(--card); border: 1px solid var(--border); white-space: nowrap;
+      box-shadow: var(--shadow); transition: color 0.14s, border-color 0.14s;
+    }
+    .select-all-btn:hover { color: var(--accent); border-color: var(--accent); }
+
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 16px;
       padding: 15px 16px; box-shadow: var(--shadow);
     }
-    .hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-    .hero-main { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .hero-single { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 220px; }
     .hero-name { font-size: 14px; font-weight: 600; color: var(--sec); width: 100%; }
     .hero-val { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.1; }
-    .bp-pill { padding: 3px 8px; border-radius: 7px; font-size: 13px; font-weight: 700; }
+    .bp-pill { display: inline-block; padding: 3px 8px; border-radius: 7px; font-size: 13px; font-weight: 700; white-space: nowrap; }
     .bp-pill.up { color: var(--up); background: var(--up-bg); }
     .bp-pill.down { color: var(--down); background: var(--down-bg); }
     .bp-pill.flat { color: var(--flat); background: var(--flat-bg); }
     .hero-meta { font-size: 11.5px; color: var(--dim); }
-    .ranges { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(148, 163, 184, 0.14); }
+
+    /* 多选态顶部图例摘要 */
+    .hero-multi { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
+    .hero-multi-title { font-size: 13.5px; font-weight: 700; color: var(--text); }
+    .hero-multi-sub { font-size: 11.5px; color: var(--dim); font-weight: 400; margin-left: 6px; }
+    .multi-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+    .multi-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 9px;
+      background: #f8fafc; border: 1px solid var(--border); font-size: 12px;
+    }
+    .multi-chip .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+    .multi-chip .mc-name { color: var(--sec); font-weight: 600; }
+    .multi-chip .mc-val { color: var(--text); font-weight: 700; }
+    .multi-chip .mc-bp { font-weight: 700; font-size: 11.5px; }
+
+    .ranges { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(148, 163, 184, 0.14); flex: none; }
     .range-btn { padding: 4px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--sec); }
     .range-btn.active { background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
+
+    /* 折线图与悬浮气泡 */
     .chart-box { position: relative; width: 100%; touch-action: pan-y; }
-    .chart-tip {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px;
-      margin-bottom: 6px; font-size: 12px; color: var(--sec);
+    .chart-hint {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 6px; font-size: 11.5px; color: var(--dim);
     }
-    .chart-tip .tip-date { color: var(--text); font-weight: 700; }
-    .chart-tip .tip-val { color: var(--text); font-weight: 700; }
-    .chart-tip .bp-pill { padding: 2px 7px; font-size: 12px; border-radius: 6px; }
-    .chart-svg { display: block; width: 100%; height: 220px; }
+    .chart-stage { position: relative; width: 100%; }
+    .chart-svg { display: block; width: 100%; height: 240px; cursor: crosshair; }
+
+    .chart-popover {
+      position: absolute; top: 8px; left: 0; z-index: 12; min-width: 215px; max-width: 265px;
+      padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.97);
+      border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
+      pointer-events: none; transition: transform 0.06s linear;
+    }
+    .chart-popover[hidden] { display: none; }
+    .pop-date {
+      font-size: 12px; font-weight: 700; color: var(--text);
+      padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .pop-date small { font-size: 10.5px; font-weight: 500; color: var(--dim); }
+    .pop-rows { display: flex; flex-direction: column; gap: 5px; }
+    .pop-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+    .pop-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .pop-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+    .pop-name { color: var(--sec); font-weight: 600; white-space: nowrap; }
+    .pop-right { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+    .pop-val { color: var(--text); font-weight: 700; }
+    .pop-bp { padding: 1.5px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; min-width: 48px; text-align: right; }
+    .pop-bp.up { color: var(--up); background: var(--up-bg); }
+    .pop-bp.down { color: var(--down); background: var(--down-bg); }
+    .pop-bp.flat { color: var(--flat); background: var(--flat-bg); }
+
+    /* 表格：高亮列改为黑色粗体 + 实心不透明表头零透字 */
     .tbl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
     .tbl-head h2 { font-size: 14px; font-weight: 700; }
     .group-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(148, 163, 184, 0.14); }
@@ -96,28 +159,42 @@
     tbody td {
       padding: 8px 4px; border-bottom: 1px solid var(--border);
       font-size: 12px; text-align: right; white-space: nowrap; color: var(--sec);
-      vertical-align: middle; overflow: hidden; text-overflow: ellipsis;
-      background: #ffffff;
+      vertical-align: middle; overflow: hidden; text-overflow: ellipsis; background: #ffffff;
     }
     tbody td:first-child { text-align: left; color: var(--text); font-weight: 500; }
     tbody tr:last-child td { border-bottom: none; }
-    /* 实心不透明浅蓝，彻底杜绝粘性表头向下滚动时透字重叠 */
-    thead th.hl { background: #ebf2fe; color: var(--accent); }
-    tbody td.hl { background: #f4f8ff; color: var(--accent); font-weight: 700; }
-    .cell-val { display: block; line-height: 1.2; }
+    /* 选中列：实心浅灰底 + 黑色粗体（不再用蓝色粗体），BP 保持红涨绿跌 */
+    thead th.hl { background: #eef2f7; color: var(--text); font-weight: 700; }
+    tbody td.hl { background: #f8fafc; color: var(--text); font-weight: 700; }
+    .cell-val { display: block; line-height: 1.2; color: inherit; }
     .bp-sub { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 600; line-height: 1.1; }
     .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--flat); }
     .foot-note { font-size: 11px; color: var(--dim); line-height: 1.5; padding: 0 4px; }
     .empty { padding: 36px 0; text-align: center; font-size: 13px; color: var(--dim); }
+
     @media (max-width: 600px) {
       .topbar { padding: calc(8px + env(safe-area-inset-top)) 10px 8px; }
       .topbar h1 { font-size: 14px; }
       .pc-link { font-size: 11px; padding: 4px 7px; }
       .wrap { padding: 10px 10px 0; gap: 10px; }
+      .picker-bar { gap: 6px; }
+      .bond-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%; flex: 0 0 100%; }
+      .bond-tab { font-size: 12px; padding: 7px 6px; }
+      .select-all-btn { width: 100%; text-align: center; padding: 7px 10px; }
       .card { padding: 12px 10px; border-radius: 14px; }
       .hero-val { font-size: 24px; }
-      .bond-tab { font-size: 11px; padding: 6px 2px; }
-      .chart-svg { height: 190px; }
+      .multi-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }
+      .multi-chip { justify-content: space-between; padding: 6px 8px; font-size: 11.5px; }
+      .ranges { width: 100%; justify-content: space-between; }
+      .range-btn { flex: 1; text-align: center; padding: 5px 4px; }
+      .chart-svg { height: 220px; }
+      /* 手机端气泡固定展示在图表正上方，避免手指拖动遮挡且可完整显示 5 行 BP */
+      .chart-popover {
+        position: static; width: 100%; max-width: none; min-width: 0;
+        margin-bottom: 8px; transform: none !important;
+        box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.12);
+      }
+      .pop-row { font-size: 11.5px; }
       thead th { font-size: 10.5px; padding: 8px 3px; }
       thead th:first-child { width: 25%; }
       thead th:not(:first-child) { width: 18.75%; }
@@ -134,21 +211,28 @@
   </header>
 
   <main class="wrap">
-    <div class="bond-tabs" id="bond-tabs" role="tablist" aria-label="选择债券品种">
-      <button class="bond-tab" data-bond="cn10" role="tab">中债 10Y</button>
-      <button class="bond-tab" data-bond="cn30" role="tab">中债 30Y</button>
-      <button class="bond-tab" data-bond="us2" role="tab">美债 2Y</button>
-      <button class="bond-tab" data-bond="us10" role="tab">美债 10Y</button>
-      <button class="bond-tab" data-bond="us30" role="tab">美债 30Y</button>
+    <div class="picker-bar">
+      <div class="bond-tabs" id="bond-tabs" role="group" aria-label="多选国债品种对比（最多 5 项）">
+        <button class="bond-tab" data-bond="cn10" type="button" style="--series-color:#2563eb"><span class="swatch"></span><span>中债 10Y</span></button>
+        <button class="bond-tab" data-bond="cn30" type="button" style="--series-color:#e05a2b"><span class="swatch"></span><span>中债 30Y</span></button>
+        <button class="bond-tab" data-bond="us2" type="button" style="--series-color:#0f9d7a"><span class="swatch"></span><span>美债 2Y</span></button>
+        <button class="bond-tab" data-bond="us10" type="button" style="--series-color:#b8860b"><span class="swatch"></span><span>美债 10Y</span></button>
+        <button class="bond-tab" data-bond="us30" type="button" style="--series-color:#b83280"><span class="swatch"></span><span>美债 30Y</span></button>
+      </div>
+      <button class="select-all-btn" id="select-all-btn" type="button">全选对比</button>
     </div>
 
     <section class="card">
       <div class="hero">
-        <div class="hero-main">
+        <div class="hero-single" id="hero-single">
           <div class="hero-name" id="hero-name">加载中…</div>
           <span class="hero-val" id="hero-val">--</span>
           <span class="bp-pill flat" id="hero-bp">--</span>
           <span class="hero-meta" id="hero-meta"></span>
+        </div>
+        <div class="hero-multi" id="hero-multi" hidden>
+          <div class="hero-multi-title" id="hero-multi-title">多品种走势对比</div>
+          <div class="multi-chips" id="multi-chips"></div>
         </div>
         <div class="ranges" id="ranges">
           <button class="range-btn" data-days="22" type="button">近1月</button>
@@ -157,9 +241,13 @@
           <button class="range-btn" data-days="260" type="button">近1年</button>
         </div>
       </div>
+
       <div class="chart-box" id="chart-box">
-        <div class="chart-tip" id="chart-tip"><span>按住图表可查看每日收盘数值</span><span></span></div>
-        <svg class="chart-svg" id="chart-svg"></svg>
+        <div class="chart-hint" id="chart-hint"><span>可多选上方 5 项同图对比 · 悬停或按住图表查看每日 BP</span><span id="chart-span"></span></div>
+        <div class="chart-popover" id="chart-popover" hidden></div>
+        <div class="chart-stage" id="chart-stage">
+          <svg class="chart-svg" id="chart-svg"></svg>
+        </div>
       </div>
     </section>
 
@@ -184,6 +272,6 @@
     </p>
   </main>
 
-  <script src="bonds.js?v=20261219h"></script>
+  <script src="bonds.js?v=20261219i"></script>
 </body>
 </html>

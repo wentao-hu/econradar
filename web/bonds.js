@@ -1,7 +1,7 @@
 'use strict';
 
 /* EconRadar 中美国债收益率原数据页
-   直连东财数据中心 RPTA_WEB_TREASURYYIELD（CORS 原生放行，手机与电脑零跳转秒开）。 */
+   直连东财数据中心 RPTA_WEB_TREASURYYIELD（CORS 原生放行），支持最多 5 项多选多色对比与当日 BP 气泡。 */
 
 const API_URL =
   'https://datacenter-web.eastmoney.com/api/data/v1/get' +
@@ -9,12 +9,14 @@ const API_URL =
   '&columns=SOLAR_DATE,EMM00588704,EMM00166462,EMM00166466,EMM00166469,EMG00001306,EMG00001308,EMG00001310,EMG00001312' +
   '&pageNumber=1&pageSize=260&sortColumns=SOLAR_DATE&sortTypes=-1&source=WEB&client=WEB';
 
+/** 经 dataviz validate_palette 全绿 PASS 的 5 色分类调色板：颜色固定绑定品种，增删项绝不漂移 */
+const BOND_KEYS = ['cn10', 'cn30', 'us2', 'us10', 'us30'];
 const BONDS = {
-  cn10: { name: '中国 10 年期国债收益率', field: 'EMM00166466', digits: 4, group: 'cn', source: '中国债券信息网' },
-  cn30: { name: '中国 30 年期国债收益率', field: 'EMM00166469', digits: 4, group: 'cn', source: '中国债券信息网' },
-  us2:  { name: '美国 2 年期国债收益率',  field: 'EMG00001306', digits: 2, group: 'us', source: '美联储官方数据' },
-  us10: { name: '美国 10 年期国债收益率', field: 'EMG00001310', digits: 2, group: 'us', source: '美联储官方数据' },
-  us30: { name: '美国 30 年期国债收益率', field: 'EMG00001312', digits: 2, group: 'us', source: '美联储官方数据' },
+  cn10: { name: '中国 10 年期国债收益率', short: '中债 10Y', field: 'EMM00166466', digits: 4, group: 'cn', source: '中国债券信息网', color: '#2563eb' },
+  cn30: { name: '中国 30 年期国债收益率', short: '中债 30Y', field: 'EMM00166469', digits: 4, group: 'cn', source: '中国债券信息网', color: '#e05a2b' },
+  us2:  { name: '美国 2 年期国债收益率',  short: '美债 2Y',  field: 'EMG00001306', digits: 2, group: 'us', source: '美联储官方数据', color: '#0f9d7a' },
+  us10: { name: '美国 10 年期国债收益率', short: '美债 10Y', field: 'EMG00001310', digits: 2, group: 'us', source: '美联储官方数据', color: '#b8860b' },
+  us30: { name: '美国 30 年期国债收益率', short: '美债 30Y', field: 'EMG00001312', digits: 2, group: 'us', source: '美联储官方数据', color: '#b83280' },
 };
 
 const GROUP_COLS = {
@@ -33,11 +35,15 @@ const GROUP_COLS = {
 };
 
 const params = new URLSearchParams(location.search);
-let activeBond = BONDS[params.get('bond')] ? params.get('bond') : 'cn10';
-let activeGroup = BONDS[activeBond].group;
+const initParam = (params.get('bond') || 'cn10').split(',').filter((k) => BONDS[k]);
+let selectedBonds = initParam.length ? [...new Set(initParam)] : ['cn10'];
+let activeGroup = BONDS[selectedBonds[0]].group;
 let rangeDays = 65;
 let rawRows = [];
-let activeSeries = [];
+let chartModel = null;
+
+const chartSvg = document.getElementById('chart-svg');
+const popoverEl = document.getElementById('chart-popover');
 
 function goBack() {
   if (history.length > 1 && document.referrer && document.referrer.startsWith(location.origin)) {
@@ -49,7 +55,7 @@ function goBack() {
 
 document.getElementById('back-btn').addEventListener('click', goBack);
 
-// 手机页内右滑返回主页（避开最左 24px 给系统原生边缘返回）
+// 手机页内右滑返回主页（避开最左 24px 与图表拖动区）
 let swipeStart = null;
 document.addEventListener('touchstart', (e) => {
   if (e.touches.length !== 1 || e.target.closest('#chart-box')) return;
@@ -90,9 +96,13 @@ function dirOf(v) {
   return v > 0 ? 'up' : 'down';
 }
 
-function getBondSeries(bondKey) {
+function orderedSelected() {
+  return BOND_KEYS.filter((k) => selectedBonds.includes(k));
+}
+
+/** 针对单只债券构建按日期升序的有效交易日字典：date -> { date, value, bp } */
+function buildBondMap(bondKey) {
   const spec = BONDS[bondKey];
-  // rawRows 为日期倒序，过滤该品种有效交易日后转为升序
   const valid = [];
   for (const r of rawRows) {
     const val = r && r[spec.field] != null ? Number(r[spec.field]) : NaN;
@@ -100,144 +110,296 @@ function getBondSeries(bondKey) {
     valid.push({ date: String(r.SOLAR_DATE || '').slice(0, 10), value: Number(val.toFixed(spec.digits)) });
   }
   valid.reverse();
+  const map = new Map();
   for (let i = 0; i < valid.length; i += 1) {
     valid[i].bp = i > 0 ? calcBp(valid[i].value, valid[i - 1].value, spec.digits) : null;
+    map.set(valid[i].date, valid[i]);
   }
-  return valid;
+  return { list: valid, map };
+}
+
+function syncPickerUI() {
+  const keys = orderedSelected();
+  document.querySelectorAll('.bond-tab').forEach((btn) => {
+    const on = keys.includes(btn.dataset.bond);
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  const allBtn = document.getElementById('select-all-btn');
+  if (allBtn) {
+    allBtn.textContent = keys.length === BOND_KEYS.length ? '仅看中债10Y' : '全选 5 项对比';
+  }
 }
 
 function renderHeroAndChart() {
-  const spec = BONDS[activeBond];
-  const full = getBondSeries(activeBond);
-  const series = full.slice(-rangeDays);
-  activeSeries = series;
+  syncPickerUI();
+  const keys = orderedSelected();
+  const maps = {};
+  for (const k of keys) maps[k] = buildBondMap(k);
 
-  document.querySelectorAll('.bond-tab').forEach((btn) => {
-    const on = btn.dataset.bond === activeBond;
-    btn.classList.toggle('active', on);
-    btn.setAttribute('aria-selected', String(on));
-  });
+  // 汇总所有已选品种的联合升序日期轴（取近 rangeDays 个有效日）
+  const dateSet = new Set();
+  for (const k of keys) {
+    for (const p of maps[k].list) dateSet.add(p.date);
+  }
+  const allDates = Array.from(dateSet).sort();
+  const dates = allDates.slice(-rangeDays);
 
-  const nameEl = document.getElementById('hero-name');
-  const valEl = document.getElementById('hero-val');
-  const bpEl = document.getElementById('hero-bp');
-  const metaEl = document.getElementById('hero-meta');
-  const tipEl = document.getElementById('chart-tip');
-  const svg = document.getElementById('chart-svg');
+  const singleEl = document.getElementById('hero-single');
+  const multiEl = document.getElementById('hero-multi');
+  const spanEl = document.getElementById('chart-span');
 
-  nameEl.textContent = `${spec.name} · ${spec.source}`;
-  if (!series.length) {
-    valEl.textContent = '--';
-    bpEl.textContent = '--';
-    bpEl.className = 'bp-pill flat';
-    metaEl.textContent = '';
-    svg.innerHTML = '';
+  if (keys.length === 1) {
+    singleEl.hidden = false;
+    multiEl.hidden = true;
+    const k = keys[0];
+    const spec = BONDS[k];
+    const list = maps[k].list.filter((p) => dates.includes(p.date));
+    document.getElementById('hero-name').textContent = `${spec.name} · ${spec.source}`;
+    if (list.length) {
+      const latest = list[list.length - 1];
+      const vals = list.map((p) => p.value);
+      document.getElementById('hero-val').textContent = `${latest.value.toFixed(spec.digits)}%`;
+      const bpEl = document.getElementById('hero-bp');
+      bpEl.textContent = fmtBp(latest.bp);
+      bpEl.className = `bp-pill ${dirOf(latest.bp)}`;
+      document.getElementById('hero-meta').textContent =
+        `${latest.date} 收盘 · 区间 ${Math.min(...vals).toFixed(spec.digits)}% ~ ${Math.max(...vals).toFixed(spec.digits)}%`;
+    }
+  } else {
+    singleEl.hidden = true;
+    multiEl.hidden = false;
+    const titleEl = document.getElementById('hero-multi-title');
+    titleEl.innerHTML = `已选 ${keys.length} 项国债走势对比<span class="hero-multi-sub">点击上方按钮可自由增减</span>`;
+    const chipsEl = document.getElementById('multi-chips');
+    chipsEl.innerHTML = '';
+    for (const k of keys) {
+      const spec = BONDS[k];
+      const latest = maps[k].list[maps[k].list.length - 1];
+      const chip = document.createElement('div');
+      chip.className = 'multi-chip';
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.style.background = spec.color;
+      const name = document.createElement('span');
+      name.className = 'mc-name';
+      name.textContent = spec.short;
+      const val = document.createElement('span');
+      val.className = 'mc-val';
+      val.textContent = latest ? `${latest.value.toFixed(spec.digits)}%` : '--';
+      const bp = document.createElement('span');
+      bp.className = `mc-bp ${latest ? dirOf(latest.bp) : 'flat'}`;
+      bp.textContent = latest ? fmtBp(latest.bp) : '--';
+      chip.append(dot, name, val, bp);
+      chipsEl.appendChild(chip);
+    }
+  }
+
+  spanEl.textContent = dates.length ? `${dates[0]} ~ ${dates[dates.length - 1]}` : '';
+  popoverEl.hidden = true;
+  drawMultiSvgChart(keys, dates, maps);
+}
+
+function drawMultiSvgChart(keys, dates, maps) {
+  if (!dates.length) {
+    chartSvg.innerHTML = '';
+    chartModel = null;
     return;
   }
 
-  const latest = series[series.length - 1];
-  const vals = series.map((p) => p.value);
-  const minV = Math.min(...vals);
-  const maxV = Math.max(...vals);
-  const dir = dirOf(latest.bp);
+  const rect = chartSvg.getBoundingClientRect();
+  const W = Math.max(280, Math.round(rect.width || chartSvg.clientWidth || 640));
+  const H = Math.max(180, Math.round(rect.height || chartSvg.clientHeight || 240));
+  chartSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
 
-  valEl.textContent = `${latest.value.toFixed(spec.digits)}%`;
-  bpEl.textContent = fmtBp(latest.bp);
-  bpEl.className = `bp-pill ${dir}`;
-  metaEl.textContent = `${latest.date} 收盘 · 区间 ${minV.toFixed(spec.digits)}% ~ ${maxV.toFixed(spec.digits)}%`;
-  tipEl.innerHTML = `<span>按住或滑动图表查看每日数值</span><span>${series[0].date} ~ ${latest.date}</span>`;
-
-  drawSvgChart(svg, series, spec.digits, minV, maxV);
-}
-
-function drawSvgChart(svg, series, digits, minV, maxV) {
-  // 按真实 CSS 像素 1:1 设置 viewBox，杜绝 preserveAspectRatio="none" 导致的文字拉伸压扁与发虚
-  const rect = svg.getBoundingClientRect();
-  const W = Math.max(280, Math.round(rect.width || svg.clientWidth || 640));
-  const H = Math.max(160, Math.round(rect.height || svg.clientHeight || 220));
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  // 汇总所有已选品种在当前日期窗口内的全局最小/最大值
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const k of keys) {
+    for (const d of dates) {
+      const p = maps[k].map.get(d);
+      if (p) {
+        if (p.value < minV) minV = p.value;
+        if (p.value > maxV) maxV = p.value;
+      }
+    }
+  }
+  if (!Number.isFinite(minV) || !Number.isFinite(maxV)) {
+    chartSvg.innerHTML = '';
+    chartModel = null;
+    return;
+  }
 
   const compact = W < 440;
   const fontSize = compact ? 10 : 11;
-  const padL = digits === 4 ? (compact ? 48 : 54) : (compact ? 40 : 46);
-  const padR = 10;
-  const padT = 12;
+  const need3Digits = keys.every((k) => BONDS[k].digits === 4) && maxV - minV < 1.2;
+  const padL = need3Digits ? (compact ? 48 : 54) : (compact ? 40 : 46);
+  const padR = 12;
+  const padT = 14;
   const padB = 24;
   const cw = W - padL - padR;
   const ch = H - padT - padB;
   const span = Math.max(maxV - minV, 0.04);
-  const lo = minV - span * 0.12;
-  const hi = maxV + span * 0.12;
+  const lo = minV - span * 0.1;
+  const hi = maxV + span * 0.1;
 
-  const xOf = (i) => padL + (series.length <= 1 ? cw / 2 : (i / (series.length - 1)) * cw);
+  const xOf = (i) => padL + (dates.length <= 1 ? cw / 2 : (i / (dates.length - 1)) * cw);
   const yOf = (v) => padT + ((hi - v) / (hi - lo)) * ch;
-
-  const pts = series.map((p, i) => [xOf(i), yOf(p.value)]);
-  const lineD = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-  const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${(padT + ch).toFixed(1)} L${pts[0][0].toFixed(1)},${(padT + ch).toFixed(1)} Z`;
 
   const fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif';
   let grid = '';
-  for (let i = 0; i <= 3; i += 1) {
-    const v = hi - ((hi - lo) * i) / 3;
+  for (let i = 0; i <= 4; i += 1) {
+    const v = hi - ((hi - lo) * i) / 4;
     const y = yOf(v);
     grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(15,23,42,0.07)" stroke-width="1"/>`;
-    grid += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="${fontSize}" font-family='${fontFamily}'>${v.toFixed(digits === 4 ? 3 : 2)}%</text>`;
+    grid += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="${fontSize}" font-family='${fontFamily}'>${v.toFixed(need3Digits ? 3 : 2)}%</text>`;
   }
 
-  const midIdx = Math.floor(series.length / 2);
+  const midIdx = Math.floor(dates.length / 2);
   const fmtXDate = (d) => (compact ? d.slice(5) : d);
   const xLabels = [
-    [padL, fmtXDate(series[0].date), 'start'],
-    [xOf(midIdx), fmtXDate(series[midIdx].date), 'middle'],
-    [W - padR, fmtXDate(series[series.length - 1].date), 'end'],
+    [padL, fmtXDate(dates[0]), 'start'],
+    [xOf(midIdx), fmtXDate(dates[midIdx]), 'middle'],
+    [W - padR, fmtXDate(dates[dates.length - 1]), 'end'],
   ]
     .map(([x, txt, anchor]) => `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="${anchor}" fill="#64748b" font-size="${fontSize}" font-family='${fontFamily}'>${txt}</text>`)
     .join('');
 
-  const lastPt = pts[pts.length - 1];
-  svg.innerHTML =
-    `<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.16"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0.01"/></linearGradient></defs>` +
+  let defs = '';
+  let paths = '';
+  let dots = '';
+
+  for (const k of keys) {
+    const spec = BONDS[k];
+    const pts = [];
+    for (let i = 0; i < dates.length; i += 1) {
+      const p = maps[k].map.get(dates[i]);
+      if (p) pts.push([xOf(i), yOf(p.value)]);
+    }
+    if (!pts.length) continue;
+    const lineD = pts.map(([x, y], idx) => `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+
+    // 仅单选时绘制淡面积渐变，多选时用干净纯多色折线避免色块互相污染
+    if (keys.length === 1) {
+      const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${(padT + ch).toFixed(1)} L${pts[0][0].toFixed(1)},${(padT + ch).toFixed(1)} Z`;
+      defs = `<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${spec.color}" stop-opacity="0.16"/><stop offset="100%" stop-color="${spec.color}" stop-opacity="0.01"/></linearGradient></defs>`;
+      paths += `<path d="${areaD}" fill="url(#gArea)"/>`;
+    }
+    paths += `<path d="${lineD}" fill="none" stroke="${spec.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+
+    const last = pts[pts.length - 1];
+    dots += `<circle id="dot-${k}" cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="4" fill="${spec.color}" stroke="#ffffff" stroke-width="2"/>`;
+  }
+
+  chartSvg.innerHTML =
+    defs +
     grid +
     xLabels +
-    `<path d="${areaD}" fill="url(#gArea)"/>` +
-    `<path d="${lineD}" fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` +
-    `<line id="cross-x" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" stroke="rgba(37,99,235,0.45)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>` +
-    `<circle id="cross-dot" cx="${lastPt[0].toFixed(1)}" cy="${lastPt[1].toFixed(1)}" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.8"/>`;
+    paths +
+    `<line id="cross-x" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" stroke="rgba(15,23,42,0.32)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>` +
+    dots;
 
-  svg._meta = { W, padL, cw, pts, digits };
+  chartModel = { W, H, padL, padR, cw, keys, dates, maps, xOf, yOf };
 }
 
-function inspectPoint(clientX) {
-  const svg = document.getElementById('chart-svg');
-  if (!svg._meta || !activeSeries.length) return;
-  const rect = svg.getBoundingClientRect();
+function inspectAtClientX(clientX) {
+  if (!chartModel || !chartModel.dates.length) return;
+  const rect = chartSvg.getBoundingClientRect();
   if (!rect.width) return;
-  const { W, padL, cw, pts, digits } = svg._meta;
+
+  const { W, padL, cw, keys, dates, maps, xOf, yOf } = chartModel;
   const relX = ((clientX - rect.left) / rect.width) * W;
   const ratio = Math.max(0, Math.min(1, (relX - padL) / cw));
-  const idx = Math.round(ratio * (activeSeries.length - 1));
-  const item = activeSeries[idx];
-  const pt = pts[idx];
-  const line = document.getElementById('cross-x');
-  const dot = document.getElementById('cross-dot');
-  if (line && dot) {
-    line.setAttribute('x1', pt[0].toFixed(1));
-    line.setAttribute('x2', pt[0].toFixed(1));
-    line.setAttribute('visibility', 'visible');
-    dot.setAttribute('cx', pt[0].toFixed(1));
-    dot.setAttribute('cy', pt[1].toFixed(1));
+  const idx = Math.round(ratio * (dates.length - 1));
+  const date = dates[idx];
+  const cx = xOf(idx);
+
+  const cross = document.getElementById('cross-x');
+  if (cross) {
+    cross.setAttribute('x1', cx.toFixed(1));
+    cross.setAttribute('x2', cx.toFixed(1));
+    cross.setAttribute('visibility', 'visible');
   }
-  const dir = dirOf(item.bp);
-  document.getElementById('chart-tip').innerHTML =
-    `<span><span class="tip-date">${item.date}</span> · 收盘 <span class="tip-val">${item.value.toFixed(digits)}%</span></span>` +
-    `<span class="bp-pill ${dir}">${fmtBp(item.bp)}</span>`;
+
+  // 构建气泡内容：展示当前选中日期与全部已选国债的收盘值及当日 BP（红涨绿跌）
+  popoverEl.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'pop-date';
+  const dateSpan = document.createElement('span');
+  dateSpan.textContent = date;
+  const subSpan = document.createElement('small');
+  subSpan.textContent = '当日收盘 · BP';
+  head.append(dateSpan, subSpan);
+  popoverEl.appendChild(head);
+
+  const list = document.createElement('div');
+  list.className = 'pop-rows';
+
+  for (const k of keys) {
+    const spec = BONDS[k];
+    const point = maps[k].map.get(date);
+    const dotEl = document.getElementById(`dot-${k}`);
+    if (dotEl) {
+      if (point) {
+        dotEl.setAttribute('cx', cx.toFixed(1));
+        dotEl.setAttribute('cy', yOf(point.value).toFixed(1));
+        dotEl.setAttribute('visibility', 'visible');
+      } else {
+        dotEl.setAttribute('visibility', 'hidden');
+      }
+    }
+
+    const row = document.createElement('div');
+    row.className = 'pop-row';
+
+    const left = document.createElement('span');
+    left.className = 'pop-left';
+    const d = document.createElement('span');
+    d.className = 'pop-dot';
+    d.style.background = spec.color;
+    const nm = document.createElement('span');
+    nm.className = 'pop-name';
+    nm.textContent = spec.short;
+    left.append(d, nm);
+
+    const right = document.createElement('span');
+    right.className = 'pop-right';
+    const val = document.createElement('span');
+    val.className = 'pop-val';
+    val.textContent = point ? `${point.value.toFixed(spec.digits)}%` : '休市';
+    const bp = document.createElement('span');
+    const dir = point ? dirOf(point.bp) : 'flat';
+    bp.className = `pop-bp ${dir}`;
+    bp.textContent = point ? fmtBp(point.bp) : '--';
+    right.append(val, bp);
+
+    row.append(left, right);
+    list.appendChild(row);
+  }
+  popoverEl.appendChild(list);
+  popoverEl.hidden = false;
+
+  // 桌面端智能左右避让浮动定位；手机端由 CSS position: static 固定在图表上方不遮挡手指
+  if (window.innerWidth > 600) {
+    const boxRect = document.getElementById('chart-box').getBoundingClientRect();
+    const popW = popoverEl.offsetWidth || 230;
+    const anchorX = rect.left - boxRect.left + (cx / W) * rect.width;
+    const placeRight = anchorX + 14 + popW <= boxRect.width - 4;
+    const leftPx = placeRight ? anchorX + 14 : Math.max(4, anchorX - 14 - popW);
+    popoverEl.style.top = '28px';
+    popoverEl.style.transform = `translateX(${Math.round(leftPx)}px)`;
+  }
 }
 
-const chartSvg = document.getElementById('chart-svg');
-chartSvg.addEventListener('pointerdown', (e) => inspectPoint(e.clientX));
+chartSvg.addEventListener('pointerdown', (e) => inspectAtClientX(e.clientX));
 chartSvg.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'mouse' || e.buttons > 0) inspectPoint(e.clientX);
+  if (e.pointerType === 'mouse' || e.buttons > 0) inspectAtClientX(e.clientX);
+});
+chartSvg.addEventListener('pointerleave', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const cross = document.getElementById('cross-x');
+  if (cross) cross.setAttribute('visibility', 'hidden');
+  popoverEl.hidden = true;
 });
 
 let resizeTimer = null;
@@ -259,28 +421,30 @@ function renderTable() {
   const cols = GROUP_COLS[activeGroup];
   const head = document.getElementById('tbl-head');
   const body = document.getElementById('tbl-body');
+  const hlSet = new Set(selectedBonds);
 
   head.innerHTML =
     '<tr><th>日期</th>' +
-    cols.map((c) => `<th class="${c.key === activeBond ? 'hl' : ''}">${c.label}</th>`).join('') +
+    cols.map((c) => `<th class="${hlSet.has(c.key) ? 'hl' : ''}">${c.label}</th>`).join('') +
     '</tr>';
 
-  // 只展示该组至少有一列非空的交易日（最多显示近 120 个交易日）
   const filtered = rawRows.filter((r) => cols.some((c) => r[c.field] != null && Number.isFinite(Number(r[c.field]))));
   if (!filtered.length) {
     body.innerHTML = '<tr><td colspan="5" class="empty">暂无原始数据</td></tr>';
     return;
   }
 
-  // 预计算高亮列的每日 BP（基于有效交易日相邻行）
-  const hlCol = cols.find((c) => c.key === activeBond);
-  const bpByDate = new Map();
-  if (hlCol) {
-    const validForHl = filtered.filter((r) => r[hlCol.field] != null && Number.isFinite(Number(r[hlCol.field])));
-    for (let i = 0; i < validForHl.length - 1; i += 1) {
-      const d = String(validForHl[i].SOLAR_DATE || '').slice(0, 10);
-      bpByDate.set(d, calcBp(Number(validForHl[i][hlCol.field]), Number(validForHl[i + 1][hlCol.field]), hlCol.digits));
+  // 对当前组内所有已选高亮列分别预计算当日 BP
+  const bpMaps = new Map();
+  for (const col of cols) {
+    if (!hlSet.has(col.key)) continue;
+    const validForCol = filtered.filter((r) => r[col.field] != null && Number.isFinite(Number(r[col.field])));
+    const m = new Map();
+    for (let i = 0; i < validForCol.length - 1; i += 1) {
+      const d = String(validForCol[i].SOLAR_DATE || '').slice(0, 10);
+      m.set(d, calcBp(Number(validForCol[i][col.field]), Number(validForCol[i + 1][col.field]), col.digits));
     }
+    bpMaps.set(col.key, m);
   }
 
   const frag = document.createDocumentFragment();
@@ -293,7 +457,7 @@ function renderTable() {
 
     for (const c of cols) {
       const td = document.createElement('td');
-      const isHl = c.key === activeBond;
+      const isHl = hlSet.has(c.key);
       if (isHl) td.className = 'hl';
       const val = r[c.field] != null && Number.isFinite(Number(r[c.field])) ? Number(r[c.field]) : null;
       if (val == null) {
@@ -303,8 +467,9 @@ function renderTable() {
         valSpan.className = 'cell-val';
         valSpan.textContent = `${val.toFixed(c.digits)}%`;
         td.appendChild(valSpan);
-        if (isHl && bpByDate.has(date)) {
-          const bp = bpByDate.get(date);
+        const bpMap = bpMaps.get(c.key);
+        if (isHl && bpMap && bpMap.has(date)) {
+          const bp = bpMap.get(date);
           const span = document.createElement('span');
           span.className = `bp-sub ${dirOf(bp)}`;
           span.textContent = fmtBp(bp);
@@ -319,14 +484,41 @@ function renderTable() {
   body.appendChild(frag);
 }
 
+function updateUrlQuery() {
+  history.replaceState(null, '', `?bond=${orderedSelected().join(',')}`);
+}
+
 document.querySelectorAll('.bond-tab').forEach((btn) => {
   btn.addEventListener('click', () => {
-    activeBond = btn.dataset.bond;
-    activeGroup = BONDS[activeBond].group;
-    history.replaceState(null, '', `?bond=${activeBond}`);
+    const key = btn.dataset.bond;
+    if (selectedBonds.includes(key)) {
+      // 至少保留 1 只品种，防止折线图清空
+      if (selectedBonds.length <= 1) return;
+      selectedBonds = selectedBonds.filter((k) => k !== key);
+    } else {
+      selectedBonds = [...selectedBonds, key];
+      activeGroup = BONDS[key].group;
+    }
+    // 若当前表格国家下无任何选中项，自动切到已选品种所在国家
+    if (!selectedBonds.some((k) => BONDS[k].group === activeGroup)) {
+      activeGroup = BONDS[selectedBonds[0]].group;
+    }
+    updateUrlQuery();
     renderHeroAndChart();
     renderTable();
   });
+});
+
+document.getElementById('select-all-btn').addEventListener('click', () => {
+  if (selectedBonds.length === BOND_KEYS.length) {
+    selectedBonds = ['cn10'];
+    activeGroup = 'cn';
+  } else {
+    selectedBonds = [...BOND_KEYS];
+  }
+  updateUrlQuery();
+  renderHeroAndChart();
+  renderTable();
 });
 
 document.querySelectorAll('.range-btn').forEach((btn) => {
