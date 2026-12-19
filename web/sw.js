@@ -3,7 +3,7 @@
 /* 最小 Service Worker：满足 Chrome 安装为应用的条件，并提供离线兜底。
    在线时始终网络优先，部署更新能立即生效；断网时回退到上次缓存。 */
 
-const CACHE = 'econradar-pwa-v4';
+const CACHE = 'econradar-pwa-v5';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

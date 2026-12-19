@@ -824,6 +824,22 @@ function updateCard(card, item) {
     return;
   }
 
+  // 债券市场：收益率本身已是百分比，变动直接展示加减 BP，不显示相对百分比
+  if (item.group === 'bond') {
+    const bp = bondBpValue(item);
+    const dir = directionOf(bp);
+    pillEl.className = `pill ${dir}`;
+    pillEl.textContent = fmtBondBp(bp);
+    amtEl.className = 'change-amt';
+    amtEl.textContent =
+      item.prev != null ? `前值 ${fmtBondYield(item.prev, item.digits)}` : '';
+    priceEl.textContent = fmtBondYield(item.price, item.digits);
+    colorValue(priceEl, item, dir);
+    timeEl.textContent = item.time || '';
+    fitPill(card.querySelector('.card-row'));
+    return;
+  }
+
   const dir = directionOf(item.changePct);
   pillEl.className = `pill ${dir}`;
   pillEl.textContent = fmtSigned(item.changePct, '%');
@@ -1135,11 +1151,30 @@ function fmtIndexPrice(v) {
   return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function fmtBp(changePctPoints) {
-  if (changePctPoints == null || !Number.isFinite(Number(changePctPoints))) return '--';
-  const bp = Number(changePctPoints) * 100;
-  const sign = bp > 0 ? '+' : bp < 0 ? '-' : '';
-  return `${sign}${Math.abs(bp).toFixed(1)}bp`;
+function bondBpValue(item) {
+  if (!item || item.error) return null;
+  let bp = null;
+  if (item.changeBp != null && Number.isFinite(Number(item.changeBp))) {
+    bp = Number(item.changeBp);
+  } else if (item.change != null && Number.isFinite(Number(item.change))) {
+    bp = Number((Number(item.change) * 100).toFixed(2));
+  }
+  if (bp == null || !Number.isFinite(bp)) return null;
+  return Math.abs(bp) < 0.005 ? 0 : bp;
+}
+
+function fmtBondBp(bp) {
+  if (bp == null || !Number.isFinite(bp)) return '--';
+  if (Math.abs(bp) < 0.005) return '0bp';
+  const sign = bp > 0 ? '+' : '-';
+  const num = Math.abs(bp).toFixed(2).replace(/\.?0+$/, '');
+  return `${sign}${num}bp`;
+}
+
+function fmtBondYield(v, digits) {
+  if (v == null || !Number.isFinite(Number(v))) return '--';
+  const d = Number.isInteger(digits) ? digits : 3;
+  return `${Number(v).toFixed(d)}%`;
 }
 
 function makePctNode(val, { pill = false } = {}) {
@@ -1216,7 +1251,7 @@ function renderOverviewBonds(indices, usbond) {
       .map((it) => [it.code, it])
   );
 
-  // 桌面端：5 行报价表
+  // 桌面端：5 行报价表（收益率 + 日变动 BP，不展示相对百分比）
   tbody.innerHTML = '';
   let prevRegion = '';
   for (const spec of OV_BOND_LIST) {
@@ -1235,7 +1270,7 @@ function renderOverviewBonds(indices, usbond) {
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       a.textContent = spec.label;
-      a.title = `打开 ${item.name || spec.label} 详情页`;
+      a.title = `打开 ${item.name || spec.label} 官方曲线核对页`;
       tdName.appendChild(a);
     } else {
       tdName.textContent = spec.label;
@@ -1243,24 +1278,22 @@ function renderOverviewBonds(indices, usbond) {
 
     const tdYield = document.createElement('td');
     tdYield.className = 'col-num ov-yield';
-    tdYield.textContent = valid && Number.isFinite(Number(item.price))
-      ? `${Number(item.price).toFixed(3)}%`
-      : '--';
+    tdYield.textContent = valid ? fmtBondYield(item.price, item.digits) : '--';
 
-    const dir = valid ? directionOf(item.change) : 'flat';
+    const bp = valid ? bondBpValue(item) : null;
+    const dir = directionOf(bp);
     const tdBp = document.createElement('td');
-    tdBp.className = `col-num ov-bp ${dir}`;
-    tdBp.textContent = valid ? fmtBp(item.change) : '--';
+    tdBp.className = 'col-num';
+    const pill = document.createElement('span');
+    pill.className = `ov-day-pill ${dir}`;
+    pill.textContent = valid ? fmtBondBp(bp) : '--';
+    tdBp.appendChild(pill);
 
-    const tdPct = document.createElement('td');
-    tdPct.className = 'col-num';
-    tdPct.appendChild(makePctNode(valid ? item.changePct : null, { pill: true }));
-
-    tr.append(tdName, tdYield, tdBp, tdPct);
+    tr.append(tdName, tdYield, tdBp);
     tbody.appendChild(tr);
   }
 
-  // 手机端：中债 2 列 + 美债 3 列紧凑报价矩阵（一屏省出 ~45px 高度）
+  // 手机端：中债 2 列 + 美债 3 列紧凑报价矩阵（每格仅展示品种、BP 变动与收益率）
   mobileEl.innerHTML = '';
   const cnRow = document.createElement('div');
   cnRow.className = 'ov-bond-row cols-2';
@@ -1278,32 +1311,25 @@ function renderOverviewBonds(indices, usbond) {
       cell.rel = 'noopener noreferrer';
     }
 
+    const bp = valid ? bondBpValue(item) : null;
+    const dir = directionOf(bp);
+
     const top = document.createElement('div');
     top.className = 'ov-bond-cell-top';
     const nameEl = document.createElement('span');
     nameEl.className = 'ov-bond-cell-name';
     nameEl.textContent = spec.shortLabel;
-    const pctEl = document.createElement('span');
-    const dir = valid ? directionOf(item.changePct) : 'flat';
-    pctEl.className = `ov-bond-cell-pct ${dir}`;
-    pctEl.textContent = valid ? fmtSigned(item.changePct, '%') : '--';
-    top.append(nameEl, pctEl);
+    const bpEl = document.createElement('span');
+    bpEl.className = `ov-bond-cell-pct ${dir}`;
+    bpEl.textContent = valid ? fmtBondBp(bp) : '--';
+    top.append(nameEl, bpEl);
 
     const bot = document.createElement('div');
     bot.className = 'ov-bond-cell-bot';
     const valEl = document.createElement('span');
     valEl.className = 'ov-bond-cell-val';
-    valEl.textContent = valid && Number.isFinite(Number(item.price))
-      ? `${Number(item.price).toFixed(3)}%`
-      : '--';
+    valEl.textContent = valid ? fmtBondYield(item.price, item.digits) : '--';
     bot.appendChild(valEl);
-
-    if (spec.region === 'cn' && valid && Number.isFinite(Number(item.change))) {
-      const bpEl = document.createElement('span');
-      bpEl.className = `ov-bond-cell-bp ${directionOf(item.change)}`;
-      bpEl.textContent = fmtBp(item.change);
-      bot.appendChild(bpEl);
-    }
 
     cell.append(top, bot);
     (spec.region === 'cn' ? cnRow : usRow).appendChild(cell);

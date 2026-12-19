@@ -130,11 +130,17 @@ async function main() {
     previous && Array.isArray(previous.industries)
       ? previous.industries.filter((it) => it && VALID_INDUSTRY_CODES.has(it.code))
       : null;
+  const prevBonds = [
+    ...((previous && Array.isArray(previous.usbond) ? previous.usbond : [])),
+    ...((previous && Array.isArray(previous.indices)
+      ? previous.indices.filter((it) => it && it.group === 'bond')
+      : [])),
+  ];
 
   const [indices, indexBars, usbond, usmacro, pce, industries] = await Promise.all([
     collectSource('indices', fetchIndices, previous),
     fetchIndexBars().catch(() => ({})),
-    collectSource('usbond', fetchUsBond, previous),
+    collectSource('usbond', fetchUsBond, prevBonds.length ? { usbond: prevBonds } : null),
     collectSource('usmacro', fetchUsMacro, previous),
     collectSource('pce', fetchUsPce, previous),
     collectSource(

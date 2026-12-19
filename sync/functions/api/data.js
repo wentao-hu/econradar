@@ -150,12 +150,19 @@ async function refreshSnapshot(previous, env) {
     previous && Array.isArray(previous.industries)
       ? previous.industries.filter((it) => it && VALID_INDUSTRY_CODES.has(it.code))
       : null;
+  // 兼容旧快照：历史上中债存放在 previous.indices，切换统一曲线后并入 usbond 兜底池
+  const prevBonds = [
+    ...((previous && Array.isArray(previous.usbond) ? previous.usbond : [])),
+    ...((previous && Array.isArray(previous.indices)
+      ? previous.indices.filter((it) => it && it.group === 'bond')
+      : [])),
+  ];
   const prevFf = (previous && previous.fundflow) || {};
 
   const [indices, indexBars, usbond, usmacro, pce, industries, ffToday, ff5d, ff10d] = await Promise.all([
     collectSource('indices', fetchIndices, previous && previous.indices),
     fetchIndexBars().catch(() => ({})),
-    collectSource('usbond', fetchUsBond, previous && previous.usbond),
+    collectSource('usbond', fetchUsBond, prevBonds.length ? prevBonds : null),
     collectSource('usmacro', fetchUsMacro, previous && previous.usmacro),
     collectSource('pce', fetchUsPce, previous && previous.pce),
     collectSource('industries', () => fetchIndustries(prevIndustries), prevIndustries),

@@ -882,10 +882,9 @@ svg {
 .ov-table-indices .col-price { width: 21%; color: var(--text-secondary); font-weight: 500; }
 .ov-table-indices .col-day { width: 20%; }
 
-.ov-table-bonds .col-name { width: 29%; }
+.ov-table-bonds .col-name { width: 38%; }
 .ov-table-bonds tbody td { padding: 14px 4px; }
 .ov-table-bonds .ov-yield { font-weight: 700; color: var(--text); font-size: 13.5px; }
-.ov-table-bonds .ov-bp { font-size: 12px; font-weight: 500; }
 
 .ov-link {
   color: inherit;

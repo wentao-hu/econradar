@@ -433,6 +433,40 @@ function updateCard(card, item) {
     return;
   }
 
+  // 债券市场：收益率本身已是百分比，变动直接展示加减 BP，不显示相对百分比
+  if (item.group === 'bond') {
+    let bp = null;
+    if (item.changeBp != null && Number.isFinite(Number(item.changeBp))) {
+      bp = Number(item.changeBp);
+    } else if (item.change != null && Number.isFinite(Number(item.change))) {
+      bp = Number((Number(item.change) * 100).toFixed(2));
+    }
+    if (bp != null && Math.abs(bp) < 0.005) bp = 0;
+    const dir = directionOf(bp);
+    const fmtBpText = (v) => {
+      if (v == null || !Number.isFinite(v)) return '--';
+      if (Math.abs(v) < 0.005) return '0bp';
+      const sign = v > 0 ? '+' : '-';
+      return `${sign}${Math.abs(v).toFixed(2).replace(/\.?0+$/, '')}bp`;
+    };
+    const d = Number.isInteger(item.digits) ? item.digits : 3;
+    pillEl.className = `pill ${dir}`;
+    pillEl.textContent = fmtBpText(bp);
+    amtEl.className = 'change-amt';
+    amtEl.textContent =
+      item.prev != null && Number.isFinite(Number(item.prev))
+        ? `前值 ${Number(item.prev).toFixed(d)}%`
+        : '';
+    priceEl.textContent =
+      item.price != null && Number.isFinite(Number(item.price))
+        ? `${Number(item.price).toFixed(d)}%`
+        : '--';
+    colorValue(priceEl, item, dir);
+    timeEl.textContent = item.time || '';
+    fitPill(card.querySelector('.card-row'));
+    return;
+  }
+
   const dir = directionOf(item.changePct);
   pillEl.className = `pill ${dir}`;
   pillEl.textContent = fmtSigned(item.changePct, '%');
