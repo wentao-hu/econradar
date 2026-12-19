@@ -19,16 +19,16 @@ const BONDS = {
 
 const GROUP_COLS = {
   cn: [
-    { key: 'cn10', label: '10年期', field: 'EMM00166466', digits: 4 },
-    { key: 'cn30', label: '30年期', field: 'EMM00166469', digits: 4 },
     { key: 'cn2',  label: '2年期',  field: 'EMM00588704', digits: 4 },
     { key: 'cn5',  label: '5年期',  field: 'EMM00166462', digits: 4 },
+    { key: 'cn10', label: '10年期', field: 'EMM00166466', digits: 4 },
+    { key: 'cn30', label: '30年期', field: 'EMM00166469', digits: 4 },
   ],
   us: [
     { key: 'us2',  label: '2年期',  field: 'EMG00001306', digits: 2 },
+    { key: 'us5',  label: '5年期',  field: 'EMG00001308', digits: 2 },
     { key: 'us10', label: '10年期', field: 'EMG00001310', digits: 2 },
     { key: 'us30', label: '30年期', field: 'EMG00001312', digits: 2 },
-    { key: 'us5',  label: '5年期',  field: 'EMG00001308', digits: 2 },
   ],
 };
 
@@ -151,11 +151,17 @@ function renderHeroAndChart() {
 }
 
 function drawSvgChart(svg, series, digits, minV, maxV) {
-  const W = 640;
-  const H = 200;
-  const padL = 48;
-  const padR = 12;
-  const padT = 14;
+  // 按真实 CSS 像素 1:1 设置 viewBox，杜绝 preserveAspectRatio="none" 导致的文字拉伸压扁与发虚
+  const rect = svg.getBoundingClientRect();
+  const W = Math.max(280, Math.round(rect.width || svg.clientWidth || 640));
+  const H = Math.max(160, Math.round(rect.height || svg.clientHeight || 220));
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  const compact = W < 440;
+  const fontSize = compact ? 10 : 11;
+  const padL = digits === 4 ? (compact ? 48 : 54) : (compact ? 40 : 46);
+  const padR = 10;
+  const padT = 12;
   const padB = 24;
   const cw = W - padL - padR;
   const ch = H - padT - padB;
@@ -170,34 +176,36 @@ function drawSvgChart(svg, series, digits, minV, maxV) {
   const lineD = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${(padT + ch).toFixed(1)} L${pts[0][0].toFixed(1)},${(padT + ch).toFixed(1)} Z`;
 
+  const fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif';
   let grid = '';
   for (let i = 0; i <= 3; i += 1) {
     const v = hi - ((hi - lo) * i) / 3;
     const y = yOf(v);
-    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(15,23,42,0.08)" stroke-width="1"/>`;
-    grid += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="10">${v.toFixed(digits === 4 ? 3 : 2)}%</text>`;
+    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(15,23,42,0.07)" stroke-width="1"/>`;
+    grid += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="${fontSize}" font-family='${fontFamily}'>${v.toFixed(digits === 4 ? 3 : 2)}%</text>`;
   }
 
   const midIdx = Math.floor(series.length / 2);
+  const fmtXDate = (d) => (compact ? d.slice(5) : d);
   const xLabels = [
-    [padL, series[0].date, 'start'],
-    [xOf(midIdx), series[midIdx].date, 'middle'],
-    [W - padR, series[series.length - 1].date, 'end'],
+    [padL, fmtXDate(series[0].date), 'start'],
+    [xOf(midIdx), fmtXDate(series[midIdx].date), 'middle'],
+    [W - padR, fmtXDate(series[series.length - 1].date), 'end'],
   ]
-    .map(([x, txt, anchor]) => `<text x="${x.toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" fill="#94a3b8" font-size="10">${txt}</text>`)
+    .map(([x, txt, anchor]) => `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="${anchor}" fill="#64748b" font-size="${fontSize}" font-family='${fontFamily}'>${txt}</text>`)
     .join('');
 
   const lastPt = pts[pts.length - 1];
   svg.innerHTML =
-    `<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.18"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0.01"/></linearGradient></defs>` +
+    `<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.16"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0.01"/></linearGradient></defs>` +
     grid +
     xLabels +
     `<path d="${areaD}" fill="url(#gArea)"/>` +
     `<path d="${lineD}" fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` +
     `<line id="cross-x" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" stroke="rgba(37,99,235,0.45)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>` +
-    `<circle id="cross-dot" cx="${lastPt[0].toFixed(1)}" cy="${lastPt[1].toFixed(1)}" r="3.5" fill="#2563eb" stroke="#fff" stroke-width="1.5"/>`;
+    `<circle id="cross-dot" cx="${lastPt[0].toFixed(1)}" cy="${lastPt[1].toFixed(1)}" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.8"/>`;
 
-  svg._meta = { padL, cw, pts, digits };
+  svg._meta = { W, padL, cw, pts, digits };
 }
 
 function inspectPoint(clientX) {
@@ -205,8 +213,8 @@ function inspectPoint(clientX) {
   if (!svg._meta || !activeSeries.length) return;
   const rect = svg.getBoundingClientRect();
   if (!rect.width) return;
-  const relX = ((clientX - rect.left) / rect.width) * 640;
-  const { padL, cw, pts, digits } = svg._meta;
+  const { W, padL, cw, pts, digits } = svg._meta;
+  const relX = ((clientX - rect.left) / rect.width) * W;
   const ratio = Math.max(0, Math.min(1, (relX - padL) / cw));
   const idx = Math.round(ratio * (activeSeries.length - 1));
   const item = activeSeries[idx];
@@ -222,8 +230,20 @@ function inspectPoint(clientX) {
   }
   const dir = dirOf(item.bp);
   document.getElementById('chart-tip').innerHTML =
-    `<span><strong>${item.date}</strong> · 收盘 <strong>${item.value.toFixed(digits)}%</strong></span>` +
-    `<span class="${dir}"><strong>${fmtBp(item.bp)}</strong></span>`;
+    `<span><span class="tip-date">${item.date}</span> · 收盘 <span class="tip-val">${item.value.toFixed(digits)}%</span></span>` +
+    `<span class="bp-pill ${dir}">${fmtBp(item.bp)}</span>`;
+}
+
+let resizeTimer = null;
+function scheduleChartRedraw() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (rawRows.length) renderHeroAndChart();
+  }, 60);
+}
+window.addEventListener('resize', scheduleChartRedraw);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(scheduleChartRedraw).observe(chartSvg);
 }
 
 const chartSvg = document.getElementById('chart-svg');

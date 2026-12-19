@@ -72,21 +72,23 @@
     .range-btn.active { background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
     .chart-box { position: relative; width: 100%; touch-action: pan-y; }
     .chart-tip {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px;
       margin-bottom: 6px; font-size: 12px; color: var(--sec);
     }
-    .chart-tip strong { color: var(--text); }
-    .chart-svg { display: block; width: 100%; height: 210px; }
+    .chart-tip .tip-date { color: var(--text); font-weight: 700; }
+    .chart-tip .tip-val { color: var(--text); font-weight: 700; }
+    .chart-tip .bp-pill { padding: 2px 7px; font-size: 12px; border-radius: 6px; }
+    .chart-svg { display: block; width: 100%; height: 220px; }
     .tbl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
     .tbl-head h2 { font-size: 14px; font-weight: 700; }
     .group-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(148, 163, 184, 0.14); }
     .group-tab { padding: 4px 11px; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--sec); }
     .group-tab.active { background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
-    .tbl-scroll { max-height: 440px; overflow-y: auto; border-top: 1px solid var(--border); }
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .tbl-scroll { max-height: 440px; overflow-y: auto; border-top: 1px solid var(--border); position: relative; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
     thead th {
-      position: sticky; top: 0; background: var(--card); z-index: 2;
-      padding: 8px 4px; border-bottom: 1px solid var(--border-strong);
+      position: sticky; top: 0; background: #ffffff; z-index: 5;
+      padding: 9px 4px; border-bottom: 1px solid var(--border-strong);
       font-size: 11px; font-weight: 600; color: var(--dim); text-align: right; white-space: nowrap;
       width: 19%;
     }
@@ -95,11 +97,13 @@
       padding: 8px 4px; border-bottom: 1px solid var(--border);
       font-size: 12px; text-align: right; white-space: nowrap; color: var(--sec);
       vertical-align: middle; overflow: hidden; text-overflow: ellipsis;
+      background: #ffffff;
     }
     tbody td:first-child { text-align: left; color: var(--text); font-weight: 500; }
     tbody tr:last-child td { border-bottom: none; }
-    th.hl, td.hl { background: var(--accent-soft); color: var(--text); font-weight: 700; }
-    th.hl { color: var(--accent); }
+    /* 实心不透明浅蓝，彻底杜绝粘性表头向下滚动时透字重叠 */
+    thead th.hl { background: #ebf2fe; color: var(--accent); }
+    tbody td.hl { background: #f4f8ff; color: var(--accent); font-weight: 700; }
     .cell-val { display: block; line-height: 1.2; }
     .bp-sub { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 600; line-height: 1.1; }
     .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--flat); }
@@ -113,8 +117,8 @@
       .card { padding: 12px 10px; border-radius: 14px; }
       .hero-val { font-size: 24px; }
       .bond-tab { font-size: 11px; padding: 6px 2px; }
-      .chart-svg { height: 180px; }
-      thead th { font-size: 10.5px; padding: 7px 3px; }
+      .chart-svg { height: 190px; }
+      thead th { font-size: 10.5px; padding: 8px 3px; }
       thead th:first-child { width: 25%; }
       thead th:not(:first-child) { width: 18.75%; }
       tbody td { font-size: 11px; padding: 6px 3px; }
@@ -155,7 +159,7 @@
       </div>
       <div class="chart-box" id="chart-box">
         <div class="chart-tip" id="chart-tip"><span>按住图表可查看每日收盘数值</span><span></span></div>
-        <svg class="chart-svg" id="chart-svg" viewBox="0 0 640 200" preserveAspectRatio="none"></svg>
+        <svg class="chart-svg" id="chart-svg"></svg>
       </div>
     </section>
 
@@ -180,6 +184,6 @@
     </p>
   </main>
 
-  <script src="bonds.js?v=20261219f"></script>
+  <script src="bonds.js?v=20261219g"></script>
 </body>
 </html>
