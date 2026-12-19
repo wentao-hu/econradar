@@ -234,6 +234,12 @@ function inspectPoint(clientX) {
     `<span class="bp-pill ${dir}">${fmtBp(item.bp)}</span>`;
 }
 
+const chartSvg = document.getElementById('chart-svg');
+chartSvg.addEventListener('pointerdown', (e) => inspectPoint(e.clientX));
+chartSvg.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse' || e.buttons > 0) inspectPoint(e.clientX);
+});
+
 let resizeTimer = null;
 function scheduleChartRedraw() {
   clearTimeout(resizeTimer);
@@ -245,12 +251,6 @@ window.addEventListener('resize', scheduleChartRedraw);
 if (typeof ResizeObserver !== 'undefined') {
   new ResizeObserver(scheduleChartRedraw).observe(chartSvg);
 }
-
-const chartSvg = document.getElementById('chart-svg');
-chartSvg.addEventListener('pointerdown', (e) => inspectPoint(e.clientX));
-chartSvg.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'mouse' || e.buttons > 0) inspectPoint(e.clientX);
-});
 
 function renderTable() {
   document.querySelectorAll('.group-tab').forEach((btn) => {
