@@ -160,14 +160,18 @@ function renderHeroAndChart() {
   const keys = orderedSelected();
   const singleEl = document.getElementById('hero-single');
   const multiEl = document.getElementById('hero-multi');
+  const chipsEl = document.getElementById('multi-chips');
   const emptyEl = document.getElementById('hero-empty');
   const spanEl = document.getElementById('chart-span');
 
   popoverEl.hidden = true;
+  popoverEl.innerHTML = '';
 
   if (keys.length === 0) {
     singleEl.hidden = true;
     multiEl.hidden = true;
+    chipsEl.hidden = true;
+    chipsEl.innerHTML = '';
     emptyEl.hidden = false;
     spanEl.textContent = '';
     drawEmptySvgChart();
@@ -189,6 +193,8 @@ function renderHeroAndChart() {
   if (keys.length === 1) {
     singleEl.hidden = false;
     multiEl.hidden = true;
+    chipsEl.hidden = true;
+    chipsEl.innerHTML = '';
     const k = keys[0];
     const spec = BONDS[k];
     const list = maps[k].list.filter((p) => dates.includes(p.date));
@@ -206,9 +212,10 @@ function renderHeroAndChart() {
   } else {
     singleEl.hidden = true;
     multiEl.hidden = false;
+    chipsEl.hidden = false;
+    chipsEl.dataset.count = String(keys.length);
     const titleEl = document.getElementById('hero-multi-title');
     titleEl.innerHTML = `已选 ${keys.length} 项国债走势对比<span class="hero-multi-sub">点击上方按钮可增减或清空</span>`;
-    const chipsEl = document.getElementById('multi-chips');
     chipsEl.innerHTML = '';
     for (const k of keys) {
       const spec = BONDS[k];

@@ -20,6 +20,7 @@
       --shadow-pop: 0 12px 28px -10px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.06);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
     body {
       min-height: 100vh; background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
@@ -79,7 +80,8 @@
       background: var(--card); border: 1px solid var(--border); border-radius: 16px;
       padding: 15px 16px; box-shadow: var(--shadow);
     }
-    .hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .hero { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+    .hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .hero-single { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 220px; }
     .hero-name { font-size: 14px; font-weight: 600; color: var(--sec); width: 100%; }
     .hero-val { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.1; }
@@ -89,14 +91,18 @@
     .bp-pill.flat { color: var(--flat); background: var(--flat-bg); }
     .hero-meta { font-size: 11.5px; color: var(--dim); }
 
-    /* 多选态顶部图例摘要：每个债券严格两行（行1 色点+名称；行2 收益率+BP） */
-    .hero-multi { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
-    .hero-multi-title { font-size: 13.5px; font-weight: 700; color: var(--text); }
+    /* 多选态顶部图例摘要：桌面端一字横排最多 5 列，彻底避免竖排空行 */
+    .hero-multi { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
+    .hero-multi-title { font-size: 14px; font-weight: 700; color: var(--text); }
     .hero-multi-sub { font-size: 11.5px; color: var(--dim); font-weight: 400; margin-left: 6px; }
-    .multi-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 7px; }
+    .multi-chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; width: 100%; }
+    .multi-chips[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 220px)); }
+    .multi-chips[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 220px)); }
+    .multi-chips[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .multi-chips[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .multi-chip {
       display: flex; flex-direction: column; gap: 4px; min-width: 0;
-      padding: 7px 9px; border-radius: 10px;
+      padding: 7px 10px; border-radius: 10px;
       background: #f8fafc; border: 1px solid var(--border);
     }
     .mc-row1 { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
@@ -195,7 +201,11 @@
       .select-all-btn { width: 100%; text-align: center; padding: 7px 10px; }
       .card { padding: 12px 10px; border-radius: 14px; }
       .hero-val { font-size: 24px; }
-      .multi-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }
+      .multi-chips,
+      .multi-chips[data-count="2"],
+      .multi-chips[data-count="3"],
+      .multi-chips[data-count="4"],
+      .multi-chips[data-count="5"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }
       .multi-chip { padding: 6px 8px; gap: 3px; }
       .mc-name { font-size: 11.5px; }
       .mc-val { font-size: 12px; }
@@ -244,26 +254,28 @@
 
     <section class="card">
       <div class="hero">
-        <div class="hero-single" id="hero-single">
-          <div class="hero-name" id="hero-name">加载中…</div>
-          <span class="hero-val" id="hero-val">--</span>
-          <span class="bp-pill flat" id="hero-bp">--</span>
-          <span class="hero-meta" id="hero-meta"></span>
+        <div class="hero-top">
+          <div class="hero-single" id="hero-single">
+            <div class="hero-name" id="hero-name">加载中…</div>
+            <span class="hero-val" id="hero-val">--</span>
+            <span class="bp-pill flat" id="hero-bp">--</span>
+            <span class="hero-meta" id="hero-meta"></span>
+          </div>
+          <div class="hero-multi" id="hero-multi" hidden>
+            <div class="hero-multi-title" id="hero-multi-title">多品种走势对比</div>
+          </div>
+          <div class="hero-empty" id="hero-empty" hidden>
+            <div class="hero-empty-title">未选择国债品种</div>
+            <div class="hero-empty-sub">点击上方任意债券按钮即可添加至走势图（支持 0～5 项自由勾选）</div>
+          </div>
+          <div class="ranges" id="ranges">
+            <button class="range-btn" data-days="22" type="button">近1月</button>
+            <button class="range-btn active" data-days="65" type="button">近3月</button>
+            <button class="range-btn" data-days="130" type="button">近6月</button>
+            <button class="range-btn" data-days="260" type="button">近1年</button>
+          </div>
         </div>
-        <div class="hero-multi" id="hero-multi" hidden>
-          <div class="hero-multi-title" id="hero-multi-title">多品种走势对比</div>
-          <div class="multi-chips" id="multi-chips"></div>
-        </div>
-        <div class="hero-empty" id="hero-empty" hidden>
-          <div class="hero-empty-title">未选择国债品种</div>
-          <div class="hero-empty-sub">点击上方任意债券按钮即可添加至走势图（支持 0～5 项自由勾选）</div>
-        </div>
-        <div class="ranges" id="ranges">
-          <button class="range-btn" data-days="22" type="button">近1月</button>
-          <button class="range-btn active" data-days="65" type="button">近3月</button>
-          <button class="range-btn" data-days="130" type="button">近6月</button>
-          <button class="range-btn" data-days="260" type="button">近1年</button>
-        </div>
+        <div class="multi-chips" id="multi-chips" hidden></div>
       </div>
 
       <div class="chart-box" id="chart-box">
@@ -296,6 +308,6 @@
     </p>
   </main>
 
-  <script src="bonds.js?v=20261219j"></script>
+  <script src="bonds.js?v=20261219k"></script>
 </body>
 </html>
