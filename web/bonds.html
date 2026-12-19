@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#eef1f6" />
+  <title>中美国债收益率 · 原数据 - EconRadar</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <style>
+    :root {
+      --bg: #eef1f6; --card: #ffffff; --text: #0f172a; --sec: #475569; --dim: #94a3b8;
+      --border: rgba(15, 23, 42, 0.08); --border-strong: rgba(15, 23, 42, 0.14);
+      --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.09);
+      --up: #dc2626; --up-bg: rgba(220, 38, 38, 0.09);
+      --down: #16a34a; --down-bg: rgba(22, 163, 74, 0.09);
+      --flat: #64748b; --flat-bg: rgba(100, 116, 139, 0.12);
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+      -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+      padding-bottom: calc(28px + env(safe-area-inset-bottom));
+    }
+    button { font: inherit; color: inherit; border: none; background: none; cursor: pointer; }
+    .topbar {
+      position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
+      padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+      background: rgba(238, 241, 246, 0.86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+    }
+    .back-btn {
+      display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 9px;
+      background: var(--card); border: 1px solid var(--border); font-size: 13px; font-weight: 600;
+      box-shadow: var(--shadow);
+    }
+    .back-btn:hover { color: var(--accent); border-color: var(--accent); }
+    .topbar h1 { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pc-link {
+      margin-left: auto; flex: none; font-size: 12px; color: var(--sec); text-decoration: none;
+      padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+    }
+    .pc-link:hover { color: var(--accent); border-color: var(--accent); }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 14px 14px 0; display: flex; flex-direction: column; gap: 12px; }
+    .bond-tabs {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
+      background: rgba(148, 163, 184, 0.16); padding: 4px; border-radius: 12px;
+    }
+    .bond-tab {
+      padding: 7px 4px; border-radius: 9px; font-size: 12px; font-weight: 600; color: var(--sec);
+      text-align: center; white-space: nowrap; transition: background 0.15s, color 0.15s;
+    }
+    .bond-tab.active { background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 15px 16px; box-shadow: var(--shadow);
+    }
+    .hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .hero-main { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .hero-name { font-size: 14px; font-weight: 600; color: var(--sec); width: 100%; }
+    .hero-val { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.1; }
+    .bp-pill { padding: 3px 8px; border-radius: 7px; font-size: 13px; font-weight: 700; }
+    .bp-pill.up { color: var(--up); background: var(--up-bg); }
+    .bp-pill.down { color: var(--down); background: var(--down-bg); }
+    .bp-pill.flat { color: var(--flat); background: var(--flat-bg); }
+    .hero-meta { font-size: 11.5px; color: var(--dim); }
+    .ranges { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(148, 163, 184, 0.14); }
+    .range-btn { padding: 4px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--sec); }
+    .range-btn.active { background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
+    .chart-box { position: relative; width: 100%; touch-action: pan-y; }
+    .chart-tip {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px;
+      margin-bottom: 6px; font-size: 12px; color: var(--sec);
+    }
+    .chart-tip strong { color: var(--text); }
+    .chart-svg { display: block; width: 100%; height: 210px; }
+    .tbl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .tbl-head h2 { font-size: 14px; font-weight: 700; }
+    .group-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(148, 163, 184, 0.14); }
+    .group-tab { padding: 4px 11px; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--sec); }
+    .group-tab.active { background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
+    .tbl-scroll { max-height: 440px; overflow-y: auto; border-top: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    thead th {
+      position: sticky; top: 0; background: var(--card); z-index: 2;
+      padding: 8px 4px; border-bottom: 1px solid var(--border-strong);
+      font-size: 11px; font-weight: 600; color: var(--dim); text-align: right; white-space: nowrap;
+    }
+    thead th:first-child { text-align: left; width: 28%; }
+    tbody td {
+      padding: 8px 4px; border-bottom: 1px solid var(--border);
+      font-size: 12px; text-align: right; white-space: nowrap; color: var(--sec);
+    }
+    tbody td:first-child { text-align: left; color: var(--text); font-weight: 500; }
+    tbody tr:last-child td { border-bottom: none; }
+    th.hl, td.hl { background: var(--accent-soft); color: var(--text); font-weight: 700; }
+    th.hl { color: var(--accent); }
+    .bp-sub { display: inline-block; margin-left: 3px; font-size: 10.5px; font-weight: 600; }
+    .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--flat); }
+    .foot-note { font-size: 11px; color: var(--dim); line-height: 1.5; padding: 0 4px; }
+    .empty { padding: 36px 0; text-align: center; font-size: 13px; color: var(--dim); }
+    @media (max-width: 600px) {
+      .topbar { padding: calc(8px + env(safe-area-inset-top)) 10px 8px; }
+      .topbar h1 { font-size: 14px; }
+      .pc-link { font-size: 11px; padding: 4px 7px; }
+      .wrap { padding: 10px 10px 0; gap: 10px; }
+      .card { padding: 12px 12px; border-radius: 14px; }
+      .hero-val { font-size: 24px; }
+      .bond-tab { font-size: 11px; padding: 6px 2px; }
+      .chart-svg { height: 180px; }
+      tbody td { font-size: 11.5px; padding: 7px 3px; }
+      thead th { font-size: 10.5px; padding: 7px 3px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <button class="back-btn" id="back-btn" type="button">← 返回</button>
+    <h1>中美国债收益率 · 原数据</h1>
+    <a class="pc-link" href="https://data.eastmoney.com/cjsj/zmgzsyl.html" target="_blank" rel="noopener noreferrer" title="东方财富桌面原页（手机浏览器会被东财强制跳回首页）">东财桌面页 ↗</a>
+  </header>
+
+  <main class="wrap">
+    <div class="bond-tabs" id="bond-tabs" role="tablist" aria-label="选择债券品种">
+      <button class="bond-tab" data-bond="cn10" role="tab">中债 10Y</button>
+      <button class="bond-tab" data-bond="cn30" role="tab">中债 30Y</button>
+      <button class="bond-tab" data-bond="us2" role="tab">美债 2Y</button>
+      <button class="bond-tab" data-bond="us10" role="tab">美债 10Y</button>
+      <button class="bond-tab" data-bond="us30" role="tab">美债 30Y</button>
+    </div>
+
+    <section class="card">
+      <div class="hero">
+        <div class="hero-main">
+          <div class="hero-name" id="hero-name">加载中…</div>
+          <span class="hero-val" id="hero-val">--</span>
+          <span class="bp-pill flat" id="hero-bp">--</span>
+          <span class="hero-meta" id="hero-meta"></span>
+        </div>
+        <div class="ranges" id="ranges">
+          <button class="range-btn" data-days="22" type="button">近1月</button>
+          <button class="range-btn active" data-days="65" type="button">近3月</button>
+          <button class="range-btn" data-days="130" type="button">近6月</button>
+          <button class="range-btn" data-days="260" type="button">近1年</button>
+        </div>
+      </div>
+      <div class="chart-box" id="chart-box">
+        <div class="chart-tip" id="chart-tip"><span>按住图表可查看每日收盘数值</span><span></span></div>
+        <svg class="chart-svg" id="chart-svg" viewBox="0 0 640 200" preserveAspectRatio="none"></svg>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="tbl-head">
+        <h2>官方每日收盘原始数据</h2>
+        <div class="group-tabs" id="group-tabs">
+          <button class="group-tab active" data-group="cn" type="button">中国国债</button>
+          <button class="group-tab" data-group="us" type="button">美国国债</button>
+        </div>
+      </div>
+      <div class="tbl-scroll">
+        <table>
+          <thead id="tbl-head"></thead>
+          <tbody id="tbl-body"><tr><td colspan="5" class="empty">正在直连官方曲线接口加载原数据…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <p class="foot-note">
+      数据直连东方财富数据中心官方接口（RPTA_WEB_TREASURYYIELD），与 data.eastmoney.com/cjsj/zmgzsyl.html 100% 同源：中国国债源自中国债券信息网每日收盘收益率曲线（4 位小数），美国国债源自美联储每日国债收益率（2 位小数）。
+    </p>
+  </main>
+
+  <script src="bonds.js?v=20261219e"></script>
+</body>
+</html>

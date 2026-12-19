@@ -722,6 +722,32 @@ window.addEventListener('blur', closeContextMenu);
 
 /* ---------- 卡片 ---------- */
 
+const BOND_DETAIL_SLUGS = {
+  globalbd_cn10yt: 'cn10',
+  globalbd_cn30yt: 'cn30',
+  globalbd_us2yt: 'us2',
+  globalbd_us10yt: 'us10',
+  globalbd_us30yt: 'us30',
+};
+
+/** 债券走站内官方原数据页（避免东财 PC 页在手机端被强制跳回首页），其余外链新窗口打开 */
+function applyDetailLink(anchor, item) {
+  const bondSlug = item && BOND_DETAIL_SLUGS[item.code];
+  if (bondSlug) {
+    anchor.href = `bonds.html?bond=${bondSlug}`;
+    anchor.removeAttribute('target');
+    anchor.removeAttribute('rel');
+    anchor.title = `查看 ${item.name || ''} 历史原数据与走势`;
+    return;
+  }
+  if (item && item.url) {
+    anchor.href = item.url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.title = `在新窗口打开 ${item.name || ''} 详情页`;
+  }
+}
+
 function createCard(item) {
   const card = document.createElement('div');
   card.className = 'card loading';
@@ -749,8 +775,7 @@ function createCard(item) {
     togglePin(card);
   });
   const link = title.querySelector('.name');
-  if (item.url) link.href = item.url;
-  link.title = `在新窗口打开 ${item.name} 详情页`;
+  applyDetailLink(link, item);
 
   const row = document.createElement('div');
   row.className = 'card-row';
@@ -807,7 +832,7 @@ function updateCard(card, item) {
   card.classList.remove('no-data');
 
   applyTitle(titleEl, item.name);
-  if (item.url) titleEl.querySelector('.name').href = item.url;
+  applyDetailLink(titleEl.querySelector('.name'), item);
 
   // 美国宏观指标：主显示最新值（带单位），pill 为较上期变化，配角显示前值
   if (item.kind === 'macro') {
@@ -1139,11 +1164,11 @@ const OV_INDEX_LIST = [
 ];
 
 const OV_BOND_LIST = [
-  { code: 'globalbd_cn10yt', label: '中国 10Y', shortLabel: '中债10Y', region: 'cn' },
-  { code: 'globalbd_cn30yt', label: '中国 30Y', shortLabel: '中债30Y', region: 'cn' },
-  { code: 'globalbd_us2yt', label: '美债 2Y', shortLabel: '美债2Y', region: 'us' },
-  { code: 'globalbd_us10yt', label: '美债 10Y', shortLabel: '美债10Y', region: 'us' },
-  { code: 'globalbd_us30yt', label: '美债 30Y', shortLabel: '美债30Y', region: 'us' },
+  { code: 'globalbd_cn10yt', slug: 'cn10', label: '中国 10Y', shortLabel: '中债10Y', region: 'cn' },
+  { code: 'globalbd_cn30yt', slug: 'cn30', label: '中国 30Y', shortLabel: '中债30Y', region: 'cn' },
+  { code: 'globalbd_us2yt', slug: 'us2', label: '美债 2Y', shortLabel: '美债2Y', region: 'us' },
+  { code: 'globalbd_us10yt', slug: 'us10', label: '美债 10Y', shortLabel: '美债10Y', region: 'us' },
+  { code: 'globalbd_us30yt', slug: 'us30', label: '美债 30Y', shortLabel: '美债30Y', region: 'us' },
 ];
 
 function fmtIndexPrice(v) {
@@ -1263,18 +1288,12 @@ function renderOverviewBonds(indices, usbond) {
 
     const tdName = document.createElement('td');
     tdName.className = 'col-name';
-    if (item && item.url) {
-      const a = document.createElement('a');
-      a.className = 'ov-link';
-      a.href = item.url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = spec.label;
-      a.title = `打开 ${item.name || spec.label} 官方曲线核对页`;
-      tdName.appendChild(a);
-    } else {
-      tdName.textContent = spec.label;
-    }
+    const a = document.createElement('a');
+    a.className = 'ov-link';
+    a.href = `bonds.html?bond=${spec.slug}`;
+    a.textContent = spec.label;
+    a.title = `查看 ${spec.label} 官方原数据与历史走势`;
+    tdName.appendChild(a);
 
     const tdYield = document.createElement('td');
     tdYield.className = 'col-num ov-yield';
@@ -1303,13 +1322,9 @@ function renderOverviewBonds(indices, usbond) {
   for (const spec of OV_BOND_LIST) {
     const item = byCode.get(spec.code);
     const valid = item && !item.error;
-    const cell = document.createElement(item && item.url ? 'a' : 'div');
+    const cell = document.createElement('a');
     cell.className = 'ov-bond-cell';
-    if (item && item.url) {
-      cell.href = item.url;
-      cell.target = '_blank';
-      cell.rel = 'noopener noreferrer';
-    }
+    cell.href = `bonds.html?bond=${spec.slug}`;
 
     const bp = valid ? bondBpValue(item) : null;
     const dir = directionOf(bp);
