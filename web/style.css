@@ -445,8 +445,20 @@ svg {
   flex: none;
 }
 
+.section-hint {
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .section-count {
   margin-left: auto;
+  flex: none;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0;
@@ -550,6 +562,7 @@ svg {
   height: 26px;
   flex: none;
   margin-left: auto;
+  cursor: help;
 }
 
 .card-spark svg {
@@ -1751,9 +1764,13 @@ svg {
     grid-auto-rows: calc(var(--card-min-height) + 8px);
   }
 
+  .section-hint {
+    font-size: 10px;
+  }
+
   .card-spark {
-    width: 50px;
-    height: 21px;
+    width: 52px;
+    height: 20px;
   }
 
   .card-ind-sub {

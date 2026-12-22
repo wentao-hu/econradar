@@ -836,28 +836,68 @@ function buildMiniSparkSvg(series, dir) {
   if (vals.length < 2) return '';
   const W = 68;
   const H = 26;
-  const px = 2;
-  const py = 3;
+  const px = 2.5;
+  const py = 3.5;
   const min = Math.min(...vals);
   const max = Math.max(...vals);
+  const isFlat = max === min;
   const span = max - min || 1;
   const pts = vals.map((v, i) => [
     px + (i / (vals.length - 1)) * (W - px * 2),
-    H - py - ((v - min) / span) * (H - py * 2),
+    isFlat ? H / 2 : H - py - ((v - min) / span) * (H - py * 2),
   ]);
   const lineD = pts
     .map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`)
     .join(' ');
   const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${H} L${pts[0][0].toFixed(1)},${H} Z`;
+  const baseY = pts[0][1].toFixed(1);
   const last = pts[pts.length - 1];
   const color = dir === 'up' ? 'var(--up)' : dir === 'down' ? 'var(--down)' : 'var(--flat)';
   return (
-    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">` +
-    `<path d="${areaD}" fill="${color}" fill-opacity="0.10"/>` +
+    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">` +
+    `<path d="${areaD}" fill="${color}" fill-opacity="0.09"/>` +
+    `<line x1="${px}" y1="${baseY}" x2="${W - px}" y2="${baseY}" stroke="var(--text-dim)" stroke-opacity="0.45" stroke-width="0.9" stroke-dasharray="2.2,2.2"/>` +
     `<path d="${lineD}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
-    `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.2" fill="${color}"/>` +
+    `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.4" fill="${color}" stroke="var(--card)" stroke-width="1"/>` +
     '</svg>'
   );
+}
+
+function getIndustrySparkMeta(item, period) {
+  const is5d = period === '5d';
+  const label = is5d ? '近5日' : '近20日';
+  const rawSeries = Array.isArray(item.series) ? item.series : [];
+  const rawDates = Array.isArray(item.seriesDates) ? item.seriesDates : [];
+  const pairs = [];
+  for (let i = 0; i < rawSeries.length; i += 1) {
+    const v = Number(rawSeries[i]);
+    if (Number.isFinite(v)) pairs.push({ v, d: rawDates[i] || '' });
+  }
+  const sliced = is5d && pairs.length >= 6 ? pairs.slice(-6) : pairs;
+  const series = sliced.map((p) => p.v);
+  const dates = sliced.map((p) => p.d).filter(Boolean);
+
+  const rawPct = is5d ? item.weekPct : item.monthPct;
+  let pct = rawPct != null && Number.isFinite(Number(rawPct)) ? Number(rawPct) : null;
+  if (pct == null && series.length >= 2 && series[0] > 0) {
+    pct = ((series[series.length - 1] - series[0]) / series[0]) * 100;
+  }
+  const dir =
+    pct != null
+      ? directionOf(pct)
+      : series.length >= 2
+        ? directionOf(series[series.length - 1] - series[0])
+        : 'flat';
+
+  const dateRange =
+    dates.length >= 2 ? `（${dates[0]} → ${dates[dates.length - 1]}）` : '';
+  const pctStr = pct != null ? fmtSigned(pct, '%') : '--';
+  const ptRange =
+    series.length >= 2
+      ? `，${fmtPrice(series[0])} → ${fmtPrice(series[series.length - 1])}`
+      : '';
+  const title = `${label}走势${dateRange}：${pctStr}${ptRange}（虚线为起点，终点高于起点红、低于起点绿）`;
+  return { series, dir, title };
 }
 
 function createCard(item) {
@@ -959,7 +999,10 @@ function updateCard(card, item) {
       amtEl.textContent = '';
       amtEl.className = 'change-amt';
     }
-    if (sparkEl) sparkEl.innerHTML = '';
+    if (sparkEl) {
+      sparkEl.innerHTML = '';
+      sparkEl.removeAttribute('title');
+    }
     if (indSubEl) {
       indSubEl.textContent = '';
       indSubEl.className = 'card-ind-sub';
@@ -1004,7 +1047,7 @@ function updateCard(card, item) {
     return;
   }
 
-  // 中证行业/主题：按所选周期（日 / 5日 / 20日）切换大字涨跌，并展示近 20 日走势线、点位、对比周期与成交额
+  // 中证行业/主题：按所选周期（日 / 5日 / 20日）联动大字涨跌与走势线，虚线标出起点以直观呈现颜色依据
   if (item.group === 'cnIndex') {
     const pct = getIndustryPeriodVal(item, indPeriod);
     const showVal = pct != null ? pct : Number(item.changePct);
@@ -1015,18 +1058,27 @@ function updateCard(card, item) {
     priceEl.className = 'card-price';
 
     if (sparkEl) {
-      const sArr = Array.isArray(item.series) ? item.series : [];
-      const sparkDir =
-        sArr.length >= 2 ? directionOf(Number(sArr[sArr.length - 1]) - Number(sArr[0])) : dir;
-      sparkEl.innerHTML = buildMiniSparkSvg(sArr, sparkDir);
+      const sparkMeta = getIndustrySparkMeta(item, indPeriod);
+      sparkEl.innerHTML = buildMiniSparkSvg(sparkMeta.series, sparkMeta.dir);
+      if (sparkMeta.series.length >= 2) {
+        sparkEl.title = sparkMeta.title;
+      } else {
+        sparkEl.removeAttribute('title');
+      }
     }
 
     if (indSubEl) {
       let subText = '';
       let subDir = '';
-      if (indPeriod === '1d' && item.weekPct != null) {
-        subText = `5日 ${fmtSigned(Number(item.weekPct), '%', 1)}`;
-        subDir = directionOf(Number(item.weekPct));
+      if (indPeriod === '1d') {
+        // 「日」视图下右侧曲线为近20日走势，正下方绑定同色20日涨跌幅，形成「左今日 · 右20日」清晰对照
+        if (item.monthPct != null) {
+          subText = `20日 ${fmtSigned(Number(item.monthPct), '%', 1)}`;
+          subDir = directionOf(Number(item.monthPct));
+        } else if (item.weekPct != null) {
+          subText = `5日 ${fmtSigned(Number(item.weekPct), '%', 1)}`;
+          subDir = directionOf(Number(item.weekPct));
+        }
       } else if (indPeriod === '5d' && item.monthPct != null) {
         subText = `20日 ${fmtSigned(Number(item.monthPct), '%', 1)}`;
         subDir = directionOf(Number(item.monthPct));
@@ -1194,6 +1246,12 @@ function applyIndustryView() {
       return indSort === 'pct_asc' ? va - vb : vb - va;
     });
     for (const card of sorted) grid.appendChild(card);
+  }
+
+  const hintEl = document.getElementById('cn-spark-hint');
+  if (hintEl) {
+    hintEl.textContent =
+      indPeriod === '5d' ? '近5日曲线 · 虚线为起点' : '近20日曲线 · 虚线为起点';
   }
 
   const countEl = document.getElementById('cn-index-count');
