@@ -67,6 +67,11 @@ const SYNC_TIME_KEY = 'econradar-web-order-updated-at';
 const SYNC_PULL_MS = 30 * 1000;
 
 let state = { data: null, loading: false, fromCache: false };
+let indPeriod = '1d';
+let indSort = 'custom';
+let indGroup = 'all';
+let ovIndPeriod = '1d';
+let cnIndexSortable = null;
 let toastTimer = null;
 let refreshTimer = null;
 let syncPullTimer = null;
@@ -340,10 +345,21 @@ function applySavedOrder(grid) {
 
 let syncTimer = null;
 
-/** 收集当前所有板块的卡片顺序（以 DOM 为准，首次同步时也能拿到完整快照） */
+function isCnIndexViewActive() {
+  return indSort !== 'custom' || indGroup !== 'all';
+}
+
+/** 收集当前所有板块的卡片顺序（以 DOM 为准；中证行业处于筛选/排序视图时保持已存自定义顺序，不污染跨设备 KV） */
 function collectOrders() {
   const orders = {};
   for (const grid of Object.values(grids)) {
+    if (grid === grids.cnIndex && isCnIndexViewActive()) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(orderKey(grid)) || 'null');
+        if (Array.isArray(saved) && saved.length) orders[grid.id] = saved;
+      } catch (_) { /* 忽略损坏本地顺序 */ }
+      continue;
+    }
     const codes = Array.from(grid.querySelectorAll('.card:not(.skeleton)')).map(
       (c) => c.dataset.code
     );
@@ -401,6 +417,7 @@ async function pullOrders() {
     localStorage.setItem(SYNC_TIME_KEY, String(remote.updatedAt));
     for (const grid of Object.values(grids)) applySavedOrder(grid);
     applyPins();
+    applyIndustryView();
     refitAllTitles();
     refitAllPills();
   } catch (_) { /* 离线时保持本地顺序 */ }
@@ -505,6 +522,7 @@ function togglePin(card) {
 
   updatePinButton(card);
   updatePinnedSections();
+  if (home === grids.cnIndex) applyIndustryView();
   savePinned();
   refitAllTitles();
   refitAllPills();
@@ -541,7 +559,7 @@ function sortableOptions(onEnd) {
 
 function setupGridDnd(grid) {
   if (!window.Sortable) return;
-  window.Sortable.create(
+  const instance = window.Sortable.create(
     grid,
     sortableOptions(() => {
       isDragging = false;
@@ -549,6 +567,7 @@ function setupGridDnd(grid) {
       saveOrder(grid);
     })
   );
+  if (grid === grids.cnIndex) cnIndexSortable = instance;
 }
 
 /** 置顶区内部也可拖拽排序，顺序随置顶列表保存并同步 */
@@ -640,6 +659,7 @@ function moveCardToFirst(card) {
   const grid = card.parentElement;
   if (!grid || !ALL_SORTABLE_GRIDS.has(grid)) return;
   if (grid === grids.usmacro && card.classList.contains('no-data')) return;
+  if (grid === grids.cnIndex && isCnIndexViewActive()) return;
 
   const firstCard = grid.querySelector('.card:not(.skeleton)');
   if (!firstCard || firstCard === card) return;
@@ -674,12 +694,16 @@ function openContextMenu(card, clientX, clientY) {
 
   const firstCard = grid.querySelector('.card:not(.skeleton)');
   const isNoDataMacro = grid === grids.usmacro && card.classList.contains('no-data');
+  const isLockedCnInd = grid === grids.cnIndex && isCnIndexViewActive();
   const isAlreadyFirst = firstCard === card;
 
   const labelEl = ctxMoveBtn.querySelector('.card-context-label');
   if (isNoDataMacro) {
     ctxMoveBtn.disabled = true;
     labelEl.textContent = '暂无数据不可移动';
+  } else if (isLockedCnInd) {
+    ctxMoveBtn.disabled = true;
+    labelEl.textContent = '切回自定义可排序';
   } else if (isAlreadyFirst) {
     ctxMoveBtn.disabled = true;
     labelEl.textContent = '已在首位';
@@ -748,12 +772,52 @@ function applyDetailLink(anchor, item) {
   }
 }
 
+function getIndustryPeriodVal(item, period) {
+  if (!item) return null;
+  if (period === '5d') return item.weekPct != null ? Number(item.weekPct) : null;
+  if (period === '20d') return item.monthPct != null ? Number(item.monthPct) : null;
+  return item.changePct != null ? Number(item.changePct) : null;
+}
+
+function buildMiniSparkSvg(series, dir) {
+  if (!Array.isArray(series) || series.length < 2) return '';
+  const vals = series.map(Number).filter(Number.isFinite);
+  if (vals.length < 2) return '';
+  const W = 68;
+  const H = 26;
+  const px = 2;
+  const py = 3;
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const span = max - min || 1;
+  const pts = vals.map((v, i) => [
+    px + (i / (vals.length - 1)) * (W - px * 2),
+    H - py - ((v - min) / span) * (H - py * 2),
+  ]);
+  const lineD = pts
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`)
+    .join(' ');
+  const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${H} L${pts[0][0].toFixed(1)},${H} Z`;
+  const last = pts[pts.length - 1];
+  const color = dir === 'up' ? 'var(--up)' : dir === 'down' ? 'var(--down)' : 'var(--flat)';
+  return (
+    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">` +
+    `<path d="${areaD}" fill="${color}" fill-opacity="0.10"/>` +
+    `<path d="${lineD}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.2" fill="${color}"/>` +
+    '</svg>'
+  );
+}
+
 function createCard(item) {
   const card = document.createElement('div');
   card.className = 'card loading';
   const valueFirst = item.group === 'usmacro';
+  const isCnInd = item.group === 'cnIndex';
   if (valueFirst) card.classList.add('card-value-first');
+  if (isCnInd) card.classList.add('card-cn-industry');
   card.dataset.code = item.code;
+  if (item.sectorGroup) card.dataset.sgroup = item.sectorGroup;
 
   const title = document.createElement('div');
   title.className = 'card-title';
@@ -798,6 +862,19 @@ function createCard(item) {
     row.appendChild(pill);
     card.appendChild(row);
     card.appendChild(amt);
+  } else if (isCnInd) {
+    const spark = document.createElement('div');
+    spark.className = 'card-spark';
+    row.appendChild(pill);
+    row.appendChild(spark);
+    card.appendChild(row);
+    const metaRow = document.createElement('div');
+    metaRow.className = 'card-ind-meta';
+    const sub = document.createElement('span');
+    sub.className = 'card-ind-sub';
+    metaRow.appendChild(price);
+    metaRow.appendChild(sub);
+    card.appendChild(metaRow);
   } else {
     row.appendChild(pill);
     row.appendChild(amt);
@@ -810,11 +887,15 @@ function createCard(item) {
 }
 
 function updateCard(card, item) {
+  card._item = item;
+  if (item.sectorGroup) card.dataset.sgroup = item.sectorGroup;
   card.classList.remove('loading', 'skeleton');
   const titleEl = card.querySelector('.card-title');
   const priceEl = card.querySelector('.card-price');
   const pillEl = card.querySelector('.pill');
   const amtEl = card.querySelector('.change-amt');
+  const sparkEl = card.querySelector('.card-spark');
+  const indSubEl = card.querySelector('.card-ind-sub');
   const timeEl = card.querySelector('.card-time');
 
   if (item.error) {
@@ -823,8 +904,15 @@ function updateCard(card, item) {
     priceEl.className = 'card-price';
     pillEl.className = 'pill flat';
     pillEl.textContent = '暂无数据';
-    amtEl.textContent = '';
-    amtEl.className = 'change-amt';
+    if (amtEl) {
+      amtEl.textContent = '';
+      amtEl.className = 'change-amt';
+    }
+    if (sparkEl) sparkEl.innerHTML = '';
+    if (indSubEl) {
+      indSubEl.textContent = '';
+      indSubEl.className = 'card-ind-sub';
+    }
     timeEl.textContent = '';
     fitPill(card.querySelector('.card-row'));
     return;
@@ -865,6 +953,50 @@ function updateCard(card, item) {
     return;
   }
 
+  // 中证行业/主题：按所选周期（日 / 5日 / 20日）切换大字涨跌，并展示近 20 日走势线、点位、对比周期与成交额
+  if (item.group === 'cnIndex') {
+    const pct = getIndustryPeriodVal(item, indPeriod);
+    const showVal = pct != null ? pct : Number(item.changePct);
+    const dir = directionOf(showVal);
+    pillEl.className = `pill ${dir}`;
+    pillEl.textContent = Number.isFinite(showVal) ? fmtSigned(showVal, '%') : '--';
+    priceEl.textContent = fmtPrice(item.price);
+    priceEl.className = 'card-price';
+
+    if (sparkEl) {
+      const sArr = Array.isArray(item.series) ? item.series : [];
+      const sparkDir =
+        sArr.length >= 2 ? directionOf(Number(sArr[sArr.length - 1]) - Number(sArr[0])) : dir;
+      sparkEl.innerHTML = buildMiniSparkSvg(sArr, sparkDir);
+    }
+
+    if (indSubEl) {
+      let subText = '';
+      let subDir = '';
+      if (indPeriod === '1d' && item.weekPct != null) {
+        subText = `5日 ${fmtSigned(Number(item.weekPct), '%', 1)}`;
+        subDir = directionOf(Number(item.weekPct));
+      } else if (indPeriod === '5d' && item.monthPct != null) {
+        subText = `20日 ${fmtSigned(Number(item.monthPct), '%', 1)}`;
+        subDir = directionOf(Number(item.monthPct));
+      } else if (indPeriod === '20d' && item.changePct != null) {
+        subText = `日 ${fmtSigned(Number(item.changePct), '%', 1)}`;
+        subDir = directionOf(Number(item.changePct));
+      }
+      indSubEl.textContent = subText;
+      indSubEl.className = subDir ? `card-ind-sub ${subDir}` : 'card-ind-sub';
+    }
+
+    const shortDate = String(item.time || '').replace(/^\d{4}-/, '');
+    const amtText =
+      item.turnoverYi != null && Number.isFinite(Number(item.turnoverYi))
+        ? `${Number(item.turnoverYi).toFixed(0)}亿`
+        : '';
+    timeEl.textContent = [shortDate, amtText].filter(Boolean).join(' · ');
+    fitPill(card.querySelector('.card-row'));
+    return;
+  }
+
   const dir = directionOf(item.changePct);
   pillEl.className = `pill ${dir}`;
   pillEl.textContent = fmtSigned(item.changePct, '%');
@@ -873,7 +1005,7 @@ function updateCard(card, item) {
   if (item.group === 'usmacro') {
     amtEl.className = 'change-amt';
     amtEl.textContent = item.prev != null ? `前值 ${fmtPrice(item.prev)}${item.unit || ''}` : '';
-  } else {
+  } else if (amtEl) {
     amtEl.className = `change-amt ${dir}`;
     amtEl.textContent =
       item.change != null
@@ -938,6 +1070,97 @@ function renderItems(items) {
     if (card) updateCard(card, item);
   }
   if (items.some((it) => it.group === 'usmacro')) reorderUsMacroGrid();
+  updateIndustryGroupBadges();
+  applyIndustryView();
+}
+
+const IND_GROUP_BASE_LABELS = {
+  all: '全部',
+  tech: '科技通信',
+  mfg: '制造能源公用',
+  cons: '消费医药',
+  fin: '金融地产建材',
+  res: '资源国防',
+};
+
+function updateIndustryGroupBadges() {
+  const ctrl = document.getElementById('ind-group-ctrl');
+  if (!ctrl || !state.data) return;
+  const cnItems = (state.data.industries || []).filter((it) => it && it.group === 'cnIndex');
+  const counts = { all: cnItems.length };
+  for (const it of cnItems) {
+    if (it.sectorGroup) counts[it.sectorGroup] = (counts[it.sectorGroup] || 0) + 1;
+  }
+  ctrl.querySelectorAll('.ind-group-pill').forEach((btn) => {
+    const key = btn.dataset.sgroup;
+    const base = IND_GROUP_BASE_LABELS[key] || key;
+    const n = counts[key] || 0;
+    btn.textContent = n ? `${base} ${n}` : base;
+  });
+}
+
+function applyIndustryView() {
+  const grid = grids.cnIndex;
+  if (!grid) return;
+  const cards = Array.from(grid.querySelectorAll('.card:not(.skeleton)'));
+  const locked = isCnIndexViewActive();
+
+  grid.classList.toggle('dnd-locked', locked);
+  if (cnIndexSortable) cnIndexSortable.option('disabled', locked);
+
+  // 1. 分组显隐（置顶区卡片常驻不受筛选影响）
+  let visibleCount = 0;
+  for (const card of cards) {
+    const match = indGroup === 'all' || card.dataset.sgroup === indGroup;
+    card.hidden = !match;
+    if (match) visibleCount += 1;
+  }
+
+  // 2. 排序：自定义模式恢复保存/数据顺序；排行模式按当前周期涨跌幅或成交额临时重排 DOM（不写 KV）
+  if (indSort === 'custom') {
+    if (localStorage.getItem(orderKey(grid))) {
+      applySavedOrder(grid);
+    } else if (state.data) {
+      applyDataOrder(collectItems(state.data));
+    }
+  } else {
+    const metricOf = (card) => {
+      const it = card._item;
+      if (!it || it.error) return null;
+      if (indSort === 'amt_desc') {
+        return it.turnoverYi != null && Number.isFinite(Number(it.turnoverYi))
+          ? Number(it.turnoverYi)
+          : null;
+      }
+      return getIndustryPeriodVal(it, indPeriod);
+    };
+    const sorted = [...cards].sort((a, b) => {
+      const va = metricOf(a);
+      const vb = metricOf(b);
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      return indSort === 'pct_asc' ? va - vb : vb - va;
+    });
+    for (const card of sorted) grid.appendChild(card);
+  }
+
+  const countEl = document.getElementById('cn-index-count');
+  if (countEl && cards.length) {
+    countEl.textContent =
+      indGroup === 'all' ? `${cards.length} 项` : `${visibleCount} / ${cards.length} 项`;
+  }
+}
+
+function refreshCnIndustryCards() {
+  for (const card of cardMap.values()) {
+    if (card._item && card._item.group === 'cnIndex') {
+      updateCard(card, card._item);
+    }
+  }
+  applyIndustryView();
+  refitAllTitles();
+  refitAllPills();
 }
 
 /**
@@ -1402,21 +1625,30 @@ function shortIndustryName(name) {
   return String(name || '').replace(/行业$/, '');
 }
 
+const OV_IND_PERIOD_LABEL = { '1d': '日', '5d': '近5日', '20d': '近20日' };
+
 function renderOverviewIndustries(industries) {
   const upEl = document.getElementById('ov-ind-up');
   const downEl = document.getElementById('ov-ind-down');
   const dateEl = document.getElementById('ov-ind-date');
+  const moreEl = document.getElementById('ov-ind-more');
   if (!upEl || !downEl) return;
 
-  // 仅比较 31 个中证行业（同属 A 股当日收盘口径），保证跨行业横向可比
-  const valid = (industries || []).filter(
-    (it) => it && it.group === 'cnIndex' && !it.error && Number.isFinite(Number(it.changePct))
-  );
+  // 全部中证行业/主题横向比较（统一收盘口径）
+  const allCn = (industries || []).filter((it) => it && it.group === 'cnIndex' && !it.error);
+  if (moreEl && allCn.length) {
+    moreEl.textContent = `全部 ${allCn.length} 行业 ›`;
+  }
+
+  const valid = allCn
+    .map((it) => ({ item: it, val: getIndustryPeriodVal(it, ovIndPeriod) }))
+    .filter((x) => x.val != null && Number.isFinite(x.val));
 
   if (dateEl) {
-    const sampleTime = valid.find((it) => it.time)?.time || '';
+    const sampleTime = allCn.find((it) => it.time)?.time || '';
     const m = sampleTime.match(/\d{4}-(\d{2}-\d{2})/);
-    dateEl.textContent = m ? `${m[1]} 收盘` : '今日涨跌 TOP3';
+    const pLab = OV_IND_PERIOD_LABEL[ovIndPeriod] || '日';
+    dateEl.textContent = m ? `${m[1]} · ${pLab}` : `${pLab} TOP3`;
   }
 
   if (!valid.length) {
@@ -1425,20 +1657,20 @@ function renderOverviewIndustries(industries) {
     return;
   }
 
-  const byDesc = [...valid].sort((a, b) => b.changePct - a.changePct);
-  const byAsc = [...valid].sort((a, b) => a.changePct - b.changePct);
-  const topUp = byDesc.slice(0, 3).map((it) => ({
+  const byDesc = [...valid].sort((a, b) => b.val - a.val);
+  const byAsc = [...valid].sort((a, b) => a.val - b.val);
+  const topUp = byDesc.slice(0, 3).map(({ item: it, val }) => ({
     displayName: shortIndustryName(it.name),
     fullName: it.name,
-    value: Number(it.changePct),
-    dir: directionOf(it.changePct),
+    value: val,
+    dir: directionOf(val),
     url: it.url,
   }));
-  const topDown = byAsc.slice(0, 3).map((it) => ({
+  const topDown = byAsc.slice(0, 3).map(({ item: it, val }) => ({
     displayName: shortIndustryName(it.name),
     fullName: it.name,
-    value: Number(it.changePct),
-    dir: directionOf(it.changePct),
+    value: val,
+    dir: directionOf(val),
     url: it.url,
   }));
   const maxAbs = Math.max(...topUp.concat(topDown).map((x) => Math.abs(x.value)), 0.1);
@@ -1685,6 +1917,61 @@ window.addEventListener('pageshow', (e) => {
 
 for (const grid of Object.values(grids)) setupGridDnd(grid);
 for (const grid of Object.values(pinnedGrids)) setupPinnedDnd(grid);
+applyIndustryView();
+
+// 概览页「行业表现」三档周期切换（日 / 5日 / 20日）
+const ovIndPeriodEl = document.getElementById('ov-ind-period');
+if (ovIndPeriodEl) {
+  ovIndPeriodEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ind-period]');
+    if (!btn) return;
+    ovIndPeriod = btn.dataset.indPeriod;
+    ovIndPeriodEl.querySelectorAll('.ov-seg-btn').forEach((b) =>
+      b.classList.toggle('active', b === btn)
+    );
+    if (state.data) renderOverviewIndustries(state.data.industries);
+  });
+}
+
+// 行业页工具条：周期、排序、大类筛选
+const indPeriodCtrl = document.getElementById('ind-period-ctrl');
+if (indPeriodCtrl) {
+  indPeriodCtrl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-period]');
+    if (!btn) return;
+    indPeriod = btn.dataset.period;
+    indPeriodCtrl.querySelectorAll('.ind-seg-btn').forEach((b) =>
+      b.classList.toggle('active', b === btn)
+    );
+    refreshCnIndustryCards();
+  });
+}
+
+const indSortCtrl = document.getElementById('ind-sort-ctrl');
+if (indSortCtrl) {
+  indSortCtrl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sort]');
+    if (!btn) return;
+    indSort = btn.dataset.sort;
+    indSortCtrl.querySelectorAll('.ind-seg-btn').forEach((b) =>
+      b.classList.toggle('active', b === btn)
+    );
+    applyIndustryView();
+  });
+}
+
+const indGroupCtrl = document.getElementById('ind-group-ctrl');
+if (indGroupCtrl) {
+  indGroupCtrl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sgroup]');
+    if (!btn) return;
+    indGroup = btn.dataset.sgroup;
+    indGroupCtrl.querySelectorAll('.ind-group-pill').forEach((b) =>
+      b.classList.toggle('active', b === btn)
+    );
+    applyIndustryView();
+  });
+}
 
 // 注册 Service Worker：满足 Chrome「安装为应用」的条件，并提供离线兜底
 if ('serviceWorker' in navigator) {

@@ -476,13 +476,20 @@ function updateCard(card, item) {
     // 美国宏观经济板块三位统一为「绝对值 / 涨跌幅 / 前值」：第三位不显示涨跌绝对数字，且不着色
     amtEl.className = 'change-amt';
     amtEl.textContent = item.prev != null ? `前值 ${fmtPrice(item.prev)}${item.unit || ''}` : '';
+  } else if (item.group === 'cnIndex' && item.weekPct != null) {
+    amtEl.className = `change-amt ${directionOf(Number(item.weekPct))}`;
+    amtEl.textContent = `5日 ${fmtSigned(Number(item.weekPct), '%', 1)}`;
   } else {
     amtEl.className = `change-amt ${dir}`;
     // 配角涨跌点数：大数值 2 位小数，小数值（如原油/VIX）3 位小数
     amtEl.textContent =
       item.change != null ? fmtSigned(item.change, '', Math.abs(item.change) >= 10 ? 2 : 3) : '';
   }
-  timeEl.textContent = item.time || '';
+  const amtTail =
+    item.group === 'cnIndex' && item.turnoverYi != null && Number.isFinite(Number(item.turnoverYi))
+      ? ` · ${Number(item.turnoverYi).toFixed(0)}亿`
+      : '';
+  timeEl.textContent = `${item.time || ''}${amtTail}`;
   fitPill(card.querySelector('.card-row'));
 }
 

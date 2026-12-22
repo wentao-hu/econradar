@@ -135,9 +135,16 @@
               <div class="ov-head">
                 <div class="ov-head-left">
                   <h2>行业表现</h2>
-                  <span class="ov-sub" id="ov-ind-date">今日涨跌 TOP3</span>
+                  <span class="ov-sub" id="ov-ind-date">收盘</span>
                 </div>
-                <button class="ov-more" type="button" data-jump-page="industry">全部 31 行业 ›</button>
+                <div class="ov-head-right">
+                  <div class="ov-seg" id="ov-ind-period" role="group" aria-label="行业表现周期">
+                    <button type="button" class="ov-seg-btn active" data-ind-period="1d">日</button>
+                    <button type="button" class="ov-seg-btn" data-ind-period="5d">5日</button>
+                    <button type="button" class="ov-seg-btn" data-ind-period="20d">20日</button>
+                  </div>
+                  <button class="ov-more" id="ov-ind-more" type="button" data-jump-page="industry">全部 38 行业 ›</button>
+                </div>
               </div>
               <div class="ov-split">
                 <div class="ov-col">
@@ -214,9 +221,33 @@
         <div class="page-head">
           <div>
             <h1>行业概览</h1>
-            <p>中证与美国行业指数</p>
+            <p>38 个中证官方行业/主题（日 / 5日 / 20日走势与成交额）与美国行业</p>
           </div>
           <span class="page-badge" id="industry-count"></span>
+        </div>
+
+        <div class="ind-toolbar" aria-label="行业筛选与排序">
+          <div class="ind-toolbar-row">
+            <div class="ind-seg" id="ind-period-ctrl" role="group" aria-label="涨跌周期">
+              <button type="button" class="ind-seg-btn active" data-period="1d">日</button>
+              <button type="button" class="ind-seg-btn" data-period="5d">5日</button>
+              <button type="button" class="ind-seg-btn" data-period="20d">20日</button>
+            </div>
+            <div class="ind-seg ind-sort-ctrl" id="ind-sort-ctrl" role="group" aria-label="排序方式">
+              <button type="button" class="ind-seg-btn active" data-sort="custom">自定义</button>
+              <button type="button" class="ind-seg-btn" data-sort="pct_desc">涨幅↓</button>
+              <button type="button" class="ind-seg-btn" data-sort="pct_asc">跌幅↑</button>
+              <button type="button" class="ind-seg-btn" data-sort="amt_desc">成交额</button>
+            </div>
+          </div>
+          <div class="ind-groups" id="ind-group-ctrl" role="group" aria-label="行业大类筛选">
+            <button type="button" class="ind-group-pill active" data-sgroup="all">全部</button>
+            <button type="button" class="ind-group-pill" data-sgroup="tech">科技通信</button>
+            <button type="button" class="ind-group-pill" data-sgroup="mfg">制造能源公用</button>
+            <button type="button" class="ind-group-pill" data-sgroup="cons">消费医药</button>
+            <button type="button" class="ind-group-pill" data-sgroup="fin">金融地产建材</button>
+            <button type="button" class="ind-group-pill" data-sgroup="res">资源国防</button>
+          </div>
         </div>
 
         <section class="group pinned-group" id="pinned-industry" hidden>
@@ -225,8 +256,8 @@
         </section>
 
         <section class="group">
-          <h2 class="section-title">中证行业</h2>
-          <div id="grid-cn-index" class="grid"></div>
+          <h2 class="section-title">中证行业<span class="section-count" id="cn-index-count"></span></h2>
+          <div id="grid-cn-index" class="grid grid-cn-industry"></div>
         </section>
         <section class="group">
           <h2 class="section-title">美国行业</h2>
