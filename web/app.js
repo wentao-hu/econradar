@@ -1,8 +1,9 @@
 'use strict';
 
 /* EconRadar 网页版
-   数据由 Cloudflare Pages Functions（/api/data）在页面打开且可见时按需抓取并缓存 10 分钟，
-   无人打开时不更新任何数据；异常时自动回退到同源静态快照 data/latest.json。
+   数据由 Cloudflare Pages Functions（/api/data）实时按需抓取：
+   - 手机或 Mac 网页打开 / 切回前台时立即实时刷新（期间明确展示「刷新中…」，完成显示最新时间，失败明确提示）；
+   - 仅当页面保持前台可见停留满 10 分钟后，才每隔 10 分钟自动刷新一次；切后台或关闭即停零请求。
    约定：上涨红色、下跌绿色（A 股惯例）；数字前始终带 + / - 号。 */
 
 /* ---------- 基础引用 ---------- */
@@ -45,9 +46,12 @@ for (const [page, keys] of Object.entries(PAGE_GRIDS)) {
 }
 
 const tabButtons = Array.from(document.querySelectorAll('.tab, .bottom-tab'));
+const topbarEl = document.querySelector('.topbar');
+const dataStatusEl = document.getElementById('data-status');
 const updateTimeEl = document.getElementById('update-time');
 const statusDot = document.getElementById('status-dot');
 const refreshBtn = document.getElementById('refresh-btn');
+const refreshLabelEl = refreshBtn.querySelector('.refresh-label');
 const toastEl = document.getElementById('toast');
 const marketCountEl = document.getElementById('market-count');
 const industryCountEl = document.getElementById('industry-count');
@@ -56,17 +60,30 @@ const CACHE_KEY = 'econradar-web-latest-v1';
 const ORDER_PREFIX = 'econradar-web-card-order:';
 const PIN_KEY = 'econradar-web-pinned-v1';
 const DATA_API_URL = 'https://econradar-sync.pages.dev/api/data';
-const DATA_FETCH_TIMEOUT_MS = 25000;
-const AUTO_REFRESH_MS = 10 * 60 * 1000;
-const MIN_RETRY_DELAY_MS = 60 * 1000;
-const STALE_AFTER_MS = 25 * 60 * 1000;
+const DATA_FETCH_TIMEOUT_MS = 18000;
+const FALLBACK_FETCH_TIMEOUT_MS = 8000;
+const STAY_REFRESH_MS = 10 * 60 * 1000;
+const RESUME_MIN_GAP_MS = 5 * 1000;
+const STALE_INFLIGHT_MS = 12 * 1000;
 
 // 跨设备排序同步：Cloudflare Pages Functions + KV，固定共享 key
 const SYNC_URL = 'https://econradar-sync.pages.dev/api/order';
 const SYNC_TIME_KEY = 'econradar-web-order-updated-at';
 const SYNC_PULL_MS = 30 * 1000;
 
-let state = { data: null, loading: false, fromCache: false };
+let state = {
+  data: null,
+  loading: false,
+  retrying: false,
+  fromCache: false,
+  fallbackOnly: false,
+  statusKind: 'syncing', // 'syncing' | 'live' | 'partial' | 'error' | 'cache'
+  lastError: '',
+  lastRefreshOkAt: 0,
+};
+let activeRequestSeq = 0;
+let activeFetchController = null;
+let activeFetchStartedAt = 0;
 let indPeriod = '1d';
 let indSort = 'custom';
 let indGroup = 'all';
@@ -256,6 +273,40 @@ function fmtBeijingClock(iso) {
   });
 }
 
+/** 数据快照时间 -> 北京时间 "HH:mm:ss"（手动刷新完成提示用） */
+function fmtBeijingClockSec(iso) {
+  if (!iso) return '--';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '--';
+  return d.toLocaleTimeString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
+
+function fmtBeijingDayKey(isoOrMs) {
+  if (isoOrMs == null) return '';
+  const d = new Date(isoOrMs);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+}
+
+/** 同北京时间自然日只显示 "HH:mm"，跨日补日期 "MM-DD HH:mm"，避免昨日旧数据误看作今日 */
+function fmtDisplayTime(iso) {
+  if (!iso) return '--';
+  return fmtBeijingDayKey(iso) === fmtBeijingDayKey(Date.now())
+    ? fmtBeijingClock(iso)
+    : fmtBeijing(iso);
+}
+
 /* ---------- 标题与 pill 的自适应字号 ---------- */
 
 function applyTitle(titleEl, name) {
@@ -304,8 +355,8 @@ window.addEventListener('resize', () => {
     refitRaf = 0;
     refitAllTitles();
     refitAllPills();
-    // 手机端状态文案更短，跨断点时重新生成
-    if (state.data) updateStatus({ fromCache: state.fromCache });
+    // 手机端状态文案更短，跨断点时按当前实时状态重新生成
+    renderStatus();
   });
 });
 
@@ -1310,59 +1361,147 @@ document.querySelectorAll('input[name="ff-range"]').forEach((radio) => {
 
 /* ---------- 状态与提示 ---------- */
 
+const SOURCE_LABELS = {
+  indices: '核心指数',
+  usbond: '债券收益率',
+  usmacro: '美国宏观',
+  pce: '美国PCE',
+  industries: '行业指数',
+  fundflow: '资金流向',
+};
+
 function isCompactView() {
   return window.matchMedia('(max-width: 767px)').matches;
-}
-
-function setStatus(kind, fullText, shortText) {
-  statusDot.className = `status-dot${kind ? ` ${kind}` : ''}`;
-  updateTimeEl.textContent =
-    isCompactView() && shortText ? shortText : fullText;
 }
 
 function showToast(message) {
   toastEl.textContent = message;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4200);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4500);
 }
 
-function flattenStatuses(sourceStatus) {
-  const out = [];
-  for (const value of Object.values(sourceStatus || {})) {
-    if (!value || typeof value !== 'object') continue;
-    if ('ok' in value || 'stale' in value) out.push(value);
-    else out.push(...Object.values(value));
+function getFailedModuleNames(sourceStatus) {
+  if (!sourceStatus || typeof sourceStatus !== 'object') return [];
+  const names = [];
+  for (const [key, val] of Object.entries(sourceStatus)) {
+    if (!val || typeof val !== 'object') continue;
+    let failed = false;
+    if ('ok' in val) {
+      failed = val.ok === false;
+    } else {
+      failed = Object.values(val).some((sub) => sub && sub.ok === false);
+    }
+    if (failed) names.push(SOURCE_LABELS[key] || key);
   }
-  return out.filter((v) => v && typeof v === 'object');
+  return names;
 }
 
-function updateStatus({ fromCache = false } = {}) {
+function getDisplayTimestampIso() {
   const data = state.data;
-  if (!data) return;
-  const time = fmtBeijingClock(data.generatedAt);
-  if (fromCache) {
-    setStatus(
-      '',
-      `缓存 · ${fmtBeijing(data.generatedAt)}`,
-      `缓存 ${time}`
-    );
+  if (!data) return '';
+  if (
+    data.sourceStatus &&
+    data.sourceStatus.indices &&
+    data.sourceStatus.indices.ok === false &&
+    data.indicesUpdatedAt
+  ) {
+    return data.indicesUpdatedAt;
+  }
+  return data.generatedAt || '';
+}
+
+/** 统一从当前状态渲染顶栏进度条、状态点、文案、按钮与可点击重试交互 */
+function renderStatus() {
+  const compact = isCompactView();
+  const tsIso = getDisplayTimestampIso();
+  const stamp = tsIso ? fmtDisplayTime(tsIso) : '';
+
+  if (topbarEl) topbarEl.classList.toggle('is-refreshing', state.loading);
+  refreshBtn.disabled = state.loading;
+  refreshBtn.classList.toggle('spinning', state.loading);
+  if (refreshLabelEl) {
+    refreshLabelEl.textContent = state.loading
+      ? state.retrying
+        ? '重试中'
+        : '刷新中'
+      : '刷新';
+  }
+
+  if (state.loading) {
+    const label = state.retrying ? '重试中…' : '刷新中…';
+    dataStatusEl.className = 'data-status is-syncing';
+    dataStatusEl.removeAttribute('role');
+    dataStatusEl.removeAttribute('tabindex');
+    statusDot.className = 'status-dot syncing';
+    updateTimeEl.textContent = compact
+      ? label
+      : stamp
+        ? `${label} · 当前 ${stamp}`
+        : label;
+    dataStatusEl.title = stamp
+      ? `正在获取最新实时数据，当前先展示 ${fmtBeijing(tsIso)} 数据`
+      : '正在获取最新实时数据…';
     return;
   }
-  const statuses = flattenStatuses(data.sourceStatus);
-  const hasStale = statuses.some((s) => s.stale);
-  const hasFail = statuses.some((s) => s.ok === false);
-  const age = Date.now() - new Date(data.generatedAt).getTime();
 
-  if (hasFail) {
-    setStatus('warn', `更新于 ${time} · 部分数据未更新`, `${time} · 部分未更新`);
-  } else if (hasStale) {
-    setStatus('warn', `更新于 ${time} · 部分沿用上次`, `${time} · 部分沿用`);
-  } else if (Number.isFinite(age) && age > STALE_AFTER_MS) {
-    setStatus('warn', `更新于 ${time} · 数据可能延迟`, `${time} · 可能延迟`);
-  } else {
-    setStatus('live', `更新于 ${time}`, time);
+  if (state.statusKind === 'error') {
+    dataStatusEl.className = 'data-status is-error';
+    dataStatusEl.setAttribute('role', 'button');
+    dataStatusEl.setAttribute('tabindex', '0');
+    statusDot.className = 'status-dot error';
+    if (stamp) {
+      if (state.fallbackOnly) {
+        updateTimeEl.textContent = compact
+          ? `刷新失败 · 旧 ${stamp}`
+          : `刷新失败 · 静态旧快照 ${stamp}（点击重试）`;
+      } else {
+        updateTimeEl.textContent = compact
+          ? `刷新失败 · ${stamp}`
+          : `刷新失败 · 仍显示 ${stamp}（点击重试）`;
+      }
+    } else {
+      updateTimeEl.textContent = compact ? '刷新失败' : '刷新失败（点击重试）';
+    }
+    dataStatusEl.title = `刷新失败${state.lastError ? `：${state.lastError}` : ''}，点击立即重试`;
+    return;
   }
+
+  if (state.statusKind === 'partial') {
+    dataStatusEl.className = 'data-status is-warn';
+    dataStatusEl.setAttribute('role', 'button');
+    dataStatusEl.setAttribute('tabindex', '0');
+    statusDot.className = 'status-dot warn';
+    updateTimeEl.textContent = compact
+      ? `${stamp} · 部分未更新`
+      : `更新于 ${stamp} · 部分未更新`;
+    dataStatusEl.title = state.lastError
+      ? `${state.lastError}（点击可立即重试）`
+      : '部分数据源未更新，已沿用上次数据（点击可重试）';
+    return;
+  }
+
+  if (state.statusKind === 'live' && stamp) {
+    dataStatusEl.className = 'data-status';
+    dataStatusEl.removeAttribute('role');
+    dataStatusEl.removeAttribute('tabindex');
+    statusDot.className = 'status-dot live';
+    updateTimeEl.textContent = compact ? `${stamp} 已更新` : `更新于 ${stamp}`;
+    dataStatusEl.title = `最近刷新完成：${fmtBeijing(tsIso)}（持续停留满 10 分钟自动刷新）`;
+    return;
+  }
+
+  // 兜底：后台标签页尚未触发前台刷新时展示本地缓存标记
+  dataStatusEl.className = 'data-status';
+  dataStatusEl.removeAttribute('role');
+  dataStatusEl.removeAttribute('tabindex');
+  statusDot.className = 'status-dot';
+  updateTimeEl.textContent = stamp
+    ? compact
+      ? `上次 ${stamp}`
+      : `上次数据 · ${stamp}`
+    : '等待刷新';
+  dataStatusEl.title = '打开或切回页面时将立即刷新最新数据';
 }
 
 function updateCounts() {
@@ -1724,10 +1863,11 @@ function collectItems(payload) {
   ].filter((item) => item && item.code && item.group);
 }
 
-function applyPayload(payload, { fromCache = false } = {}) {
+function applyPayload(payload, { fromCache = false, fallbackOnly = false, persist = !fromCache && !fallbackOnly } = {}) {
   if (!payload || !Array.isArray(payload.indices)) throw new Error('数据格式不正确');
   state.data = payload;
   state.fromCache = fromCache;
+  state.fallbackOnly = fallbackOnly;
 
   const items = collectItems(payload);
 
@@ -1735,87 +1875,117 @@ function applyPayload(payload, { fromCache = false } = {}) {
   renderOverview(payload);
   renderItems(items);
   renderFundFlow();
-  updateStatus({ fromCache });
   updateCounts();
-  if (!fromCache) {
+  if (persist) {
     saveCache(payload);
     pullOrders();
   }
 }
 
-async function fetchJsonWithTimeout(url, timeoutMs = DATA_FETCH_TIMEOUT_MS) {
+async function fetchJsonWithTimeout(url, { timeoutMs = DATA_FETCH_TIMEOUT_MS, signal } = {}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const onParentAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      const abortErr = new Error('请求已取消');
+      abortErr.isCanceled = true;
+      throw abortErr;
+    }
+    signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
   try {
     const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const cacheHeader = res.headers.get('X-EconRadar-Cache') || '';
+    const refreshHeader = res.headers.get('X-EconRadar-Refresh') || '';
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errBody = await res.json();
+        if (errBody && errBody.error) detail = String(errBody.error);
+      } catch (_) { /* 保留状态码提示 */ }
+      throw new Error(detail);
+    }
     const payload = await res.json();
-    return { payload, cacheHeader: res.headers.get('X-EconRadar-Cache') || '' };
+    return { payload, cacheHeader, refreshHeader };
   } catch (err) {
-    if (err && err.name === 'AbortError') throw new Error('请求超时');
+    if (err && err.name === 'AbortError') {
+      if (signal && signal.aborted && !timedOut) {
+        const abortErr = new Error('请求已取消');
+        abortErr.isCanceled = true;
+        throw abortErr;
+      }
+      throw new Error('请求超时');
+    }
     throw err;
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onParentAbort);
   }
 }
 
-async function fetchLatest({ force = false } = {}) {
-  const apiUrl = force ? `${DATA_API_URL}?force=1&_=${Date.now()}` : `${DATA_API_URL}?_=${Date.now()}`;
-  try {
-    return await fetchJsonWithTimeout(apiUrl);
-  } catch (apiErr) {
-    // 主接口偶发不可达时回退到同源静态兜底快照，避免首屏无数据
+/** 请求服务端实时接口：始终强制刷新，遇弱网偶发抖动自动重试 1 次；绝不静默拿静态旧快照顶替 */
+async function fetchRealtimeWithRetry({ forceAll = false, signal, onRetry } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('当前网络已断开');
+  }
+
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const url = `${DATA_API_URL}?force=${forceAll ? 'all' : '1'}&_=${Date.now()}`;
     try {
-      const fallback = await fetchJsonWithTimeout(`data/latest.json?_=${Date.now()}`, 8000);
-      return { ...fallback, fallback: true };
-    } catch (_) {
-      throw apiErr;
+      const result = await fetchJsonWithTimeout(url, {
+        timeoutMs: DATA_FETCH_TIMEOUT_MS,
+        signal,
+      });
+      if (result.refreshHeader === 'failed' || result.cacheHeader === 'STALE') {
+        throw new Error('上游实时数据源刷新失败');
+      }
+      return result;
+    } catch (err) {
+      if (err && err.isCanceled) throw err;
+      lastErr = err;
+      const canRetry =
+        attempt === 0 &&
+        (!signal || !signal.aborted) &&
+        !document.hidden &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false);
+      if (!canRetry) break;
+      if (typeof onRetry === 'function') onRetry();
+      await new Promise((resolve) => setTimeout(resolve, 600));
     }
   }
+  throw lastErr || new Error('数据刷新失败');
 }
 
-function getDataAgeMs() {
-  if (!state.data || !state.data.generatedAt) return Infinity;
-  const ts = Date.parse(state.data.generatedAt);
-  return Number.isFinite(ts) ? Date.now() - ts : Infinity;
-}
-
-function stopBackgroundTimers() {
+function stopStayTimer() {
   if (refreshTimer) {
     clearTimeout(refreshTimer);
     refreshTimer = null;
   }
+}
+
+function stopBackgroundTimers() {
+  stopStayTimer();
   if (syncPullTimer) {
     clearInterval(syncPullTimer);
     syncPullTimer = null;
   }
 }
 
-/** 仅在页面前台可见时预约下一次 10 分钟自动更新；不可见时彻底停表零请求 */
-function scheduleNextRefresh(overrideDelayMs) {
-  if (refreshTimer) {
-    clearTimeout(refreshTimer);
-    refreshTimer = null;
-  }
+/** 仅当页面保持前台可见持续停留满 10 分钟后，才触发下一次刷新；切后台或关闭立即停表 */
+function scheduleStayRefresh(delayMs = STAY_REFRESH_MS) {
+  stopStayTimer();
   if (document.hidden) return;
-
-  let delay = overrideDelayMs;
-  if (typeof delay !== 'number') {
-    const age = getDataAgeMs();
-    if (!Number.isFinite(age) || age < 0) {
-      delay = AUTO_REFRESH_MS;
-    } else if (age >= AUTO_REFRESH_MS) {
-      delay = MIN_RETRY_DELAY_MS;
-    } else {
-      // 预留 1.5s 余量，确保请求抵达服务端时刚好跨过 10 分钟缓存有效期
-      delay = Math.min(AUTO_REFRESH_MS, Math.max(15 * 1000, AUTO_REFRESH_MS - age + 1500));
-    }
-  }
-
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
-    if (!document.hidden) loadData({ auto: true });
-  }, delay);
+    if (!document.hidden) loadData({ reason: 'stay10m' });
+  }, Math.max(1000, delayMs));
 }
 
 function startSyncPull() {
@@ -1825,56 +1995,130 @@ function startSyncPull() {
   }, SYNC_PULL_MS);
 }
 
-async function loadData({ manual = false, auto = false } = {}) {
-  if (state.loading) return;
-  if (auto && document.hidden) return;
-
-  state.loading = true;
-  if (manual) {
-    refreshBtn.disabled = true;
-    refreshBtn.classList.add('spinning');
+async function loadData({ reason = 'open', manual = false, forceAll = false } = {}) {
+  if (reason === 'stay10m' && document.hidden) return;
+  // 停留 10 分钟触发定时刷新时若用户正在拖拽卡片，顺延 15 秒避免打断手势
+  if (reason === 'stay10m' && isDragging) {
+    scheduleStayRefresh(15 * 1000);
+    return;
   }
 
-  let nextDelayOverride;
-  try {
-    const { payload, cacheHeader, fallback } = await fetchLatest({ force: manual });
-    const unchanged =
-      auto && !state.fromCache && state.data && state.data.generatedAt === payload.generatedAt;
+  if (state.loading) {
+    // 移动端切后台可能冻结进行中的网络请求；切回前台若发现旧请求已挂起过久，主动中止并重启新刷新
+    const inflightAge = Date.now() - activeFetchStartedAt;
+    if (reason === 'resume' && inflightAge >= STALE_INFLIGHT_MS) {
+      if (activeFetchController) activeFetchController.abort();
+    } else {
+      return;
+    }
+  }
 
-    // 用户正在拖拽时不要重排卡片，15 秒后再补一次无感刷新
-    if (auto && isDragging) {
-      nextDelayOverride = 15 * 1000;
+  const seq = ++activeRequestSeq;
+  const controller = new AbortController();
+  activeFetchController = controller;
+  activeFetchStartedAt = Date.now();
+
+  stopStayTimer();
+  state.loading = true;
+  state.retrying = false;
+  state.lastError = '';
+  renderStatus();
+
+  let stayDelay = STAY_REFRESH_MS;
+  try {
+    const { payload } = await fetchRealtimeWithRetry({
+      forceAll,
+      signal: controller.signal,
+      onRetry: () => {
+        if (seq !== activeRequestSeq) return;
+        state.retrying = true;
+        renderStatus();
+      },
+    });
+    if (seq !== activeRequestSeq) return;
+    if (reason === 'stay10m' && isDragging) {
+      stayDelay = 15 * 1000;
       return;
     }
-    if (unchanged) {
-      updateStatus();
+
+    const indicesFailed =
+      payload.sourceStatus &&
+      payload.sourceStatus.indices &&
+      payload.sourceStatus.indices.ok === false;
+
+    if (indicesFailed) {
+      // 核心指数未刷出新值时绝不伪装成最新时间：仅在首次无数据时渲染其他可用项，并明确提示失败
+      if (!state.data) applyPayload(payload, { fromCache: false, fallbackOnly: false, persist: false });
+      state.statusKind = 'error';
+      state.lastError = '核心指数行情刷新失败';
+      state.lastRefreshOkAt = 0;
+      const oldStamp = getDisplayTimestampIso() ? fmtDisplayTime(getDisplayTimestampIso()) : '';
+      showToast(
+        oldStamp
+          ? `核心行情刷新失败，当前仍显示 ${oldStamp} 数据，可点击刷新重试`
+          : '核心行情刷新失败，请点击刷新重试'
+      );
       return;
     }
-    applyPayload(payload);
-    if (manual) {
-      if (fallback) {
-        showToast(`实时接口暂不可用，已加载兜底快照 · ${fmtBeijing(payload.generatedAt)}`);
-      } else if (cacheHeader === 'COOLDOWN') {
-        showToast(`已是最新数据 · ${fmtBeijing(payload.generatedAt)}`);
-      } else {
-        showToast(`已刷新最新数据 · ${fmtBeijing(payload.generatedAt)}`);
+
+    applyPayload(payload, { fromCache: false, fallbackOnly: false, persist: true });
+    const failedMods = getFailedModuleNames(payload.sourceStatus);
+    state.lastRefreshOkAt = Date.now();
+
+    if (failedMods.length > 0) {
+      state.statusKind = 'partial';
+      state.lastError = `${failedMods.join('、')}获取失败，已沿用上次数据`;
+      if (manual) {
+        showToast(`已更新至 ${fmtBeijingClockSec(payload.generatedAt)}（${failedMods.join('、')}暂沿用上次）`);
+      }
+    } else {
+      state.statusKind = 'live';
+      state.lastError = '';
+      if (manual) {
+        showToast(`已刷新最新数据 · ${fmtBeijingClockSec(payload.generatedAt)}`);
       }
     }
   } catch (err) {
-    if (!state.data) {
-      clearSkeletons();
-      setStatus('error', '加载失败');
-      showToast(`数据加载失败：${err.message || err}，请稍后刷新重试`);
-    } else if (manual || !auto) {
-      showToast(`刷新失败：${err.message || err}，当前展示上次数据`);
-      setStatus('warn', '刷新失败 · 展示上次数据', '刷新失败');
+    if (seq !== activeRequestSeq || (err && err.isCanceled)) return;
+
+    const errMsg = String((err && err.message) || err || '网络异常');
+    state.statusKind = 'error';
+    state.lastError = errMsg;
+
+    if (state.data) {
+      // 本地已有数据时保留原展示内容，绝不用更旧的静态快照倒退覆盖，同时明确展示失败
+      const oldStamp = getDisplayTimestampIso() ? fmtDisplayTime(getDisplayTimestampIso()) : '';
+      showToast(
+        oldStamp
+          ? `刷新失败（${errMsg}），当前仍展示 ${oldStamp} 数据，点击刷新可重试`
+          : `刷新失败（${errMsg}），请点击刷新重试`
+      );
+    } else {
+      // 首次打开且无任何本地缓存时，借用同源静态快照避免纯白屏，但顶栏仍明确标红「刷新失败」
+      try {
+        const fb = await fetchJsonWithTimeout(`data/latest.json?_=${Date.now()}`, {
+          timeoutMs: FALLBACK_FETCH_TIMEOUT_MS,
+          signal: controller.signal,
+        });
+        if (seq !== activeRequestSeq) return;
+        applyPayload(fb.payload, { fromCache: false, fallbackOnly: true, persist: false });
+        showToast(
+          `实时刷新失败（${errMsg}），暂展示 ${fmtDisplayTime(fb.payload.generatedAt)} 静态旧快照，请点击刷新重试`
+        );
+      } catch (_) {
+        if (seq !== activeRequestSeq) return;
+        clearSkeletons();
+        showToast(`刷新失败（${errMsg}），请检查网络后点击刷新重试`);
+      }
     }
-    nextDelayOverride = MIN_RETRY_DELAY_MS;
   } finally {
-    state.loading = false;
-    refreshBtn.disabled = false;
-    refreshBtn.classList.remove('spinning');
-    scheduleNextRefresh(nextDelayOverride);
+    if (seq === activeRequestSeq) {
+      state.loading = false;
+      state.retrying = false;
+      if (activeFetchController === controller) activeFetchController = null;
+      renderStatus();
+      scheduleStayRefresh(stayDelay);
+    }
   }
 }
 
@@ -1885,11 +2129,27 @@ function handleBecameVisible() {
   }
   pullOrders();
   startSyncPull();
-  // 切回前台时：若数据已过 10 分钟或尚未拿到服务端新鲜快照，立即按需拉取；否则只续上剩余计时
-  if (!state.data || state.fromCache || getDataAgeMs() >= AUTO_REFRESH_MS) {
-    loadData({ auto: true });
+
+  if (state.loading) {
+    if (Date.now() - activeFetchStartedAt >= STALE_INFLIGHT_MS) {
+      loadData({ reason: 'resume' });
+    }
+    return;
+  }
+
+  // 每次重新切回前台均立即刷新最新数据（5 秒内刚完成且状态全绿时才免重复，防手滑秒切抖动）
+  const needImmediate =
+    !state.data ||
+    state.fromCache ||
+    state.fallbackOnly ||
+    state.statusKind !== 'live' ||
+    Date.now() - state.lastRefreshOkAt >= RESUME_MIN_GAP_MS;
+
+  if (needImmediate) {
+    loadData({ reason: 'resume' });
   } else {
-    scheduleNextRefresh();
+    const elapsed = Date.now() - state.lastRefreshOkAt;
+    scheduleStayRefresh(Math.max(1000, STAY_REFRESH_MS - elapsed));
   }
 }
 
@@ -1898,21 +2158,47 @@ function handleBecameVisible() {
 showSkeletons();
 
 const cached = loadCache();
-if (cached) applyPayload(cached, { fromCache: true });
-
-if (!document.hidden) {
-  loadData();
-  pullOrders();
-  startSyncPull();
+if (cached) {
+  applyPayload(cached, { fromCache: true, fallbackOnly: false, persist: false });
+  state.statusKind = 'cache';
 }
 
-refreshBtn.addEventListener('click', () => loadData({ manual: true }));
+if (!document.hidden) {
+  loadData({ reason: 'open' });
+  pullOrders();
+  startSyncPull();
+} else {
+  renderStatus();
+}
 
-// 仅在页面可见（打开停留）时每 10 分钟自动更新；切后台、锁屏或关闭页面后立即停更零消耗
+refreshBtn.addEventListener('click', () => loadData({ reason: 'manual', manual: true }));
+
+// 刷新失败或部分未更新时，点击状态栏胶囊也可直接触发重试（手机端触控更顺手）
+dataStatusEl.addEventListener('click', () => {
+  if (state.loading) return;
+  if (state.statusKind === 'error' || state.statusKind === 'partial') {
+    loadData({ reason: 'manual', manual: true });
+  }
+});
+dataStatusEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  if (state.loading) return;
+  if (state.statusKind === 'error' || state.statusKind === 'partial') {
+    e.preventDefault();
+    loadData({ reason: 'manual', manual: true });
+  }
+});
+
+// 打开/切回页面立即实时刷新；持续停留满 10 分钟后每 10 分钟刷新；切后台、锁屏或关闭页面立即停表零请求
 document.addEventListener('visibilitychange', handleBecameVisible);
 window.addEventListener('pagehide', stopBackgroundTimers);
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) handleBecameVisible();
+});
+window.addEventListener('online', () => {
+  if (!document.hidden && !state.loading && state.statusKind !== 'live') {
+    loadData({ reason: 'online' });
+  }
 });
 
 for (const grid of Object.values(grids)) setupGridDnd(grid);

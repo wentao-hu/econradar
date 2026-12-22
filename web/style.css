@@ -209,6 +209,37 @@ svg {
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: color 0.18s, background 0.18s, border-color 0.18s;
+}
+
+.data-status.is-syncing {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: rgba(37, 99, 235, 0.16);
+  font-weight: 500;
+}
+
+.data-status.is-warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.24);
+  cursor: pointer;
+}
+
+.data-status.is-error {
+  color: var(--up);
+  background: var(--up-bg);
+  border-color: rgba(220, 38, 38, 0.22);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.data-status.is-warn:hover,
+.data-status.is-error:hover {
+  filter: brightness(0.96);
 }
 
 .status-dot {
@@ -218,6 +249,12 @@ svg {
   background: var(--text-dim);
   flex: none;
   transition: background 0.2s, box-shadow 0.2s;
+}
+
+.status-dot.syncing {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  animation: status-pulse 1.2s ease-in-out infinite;
 }
 
 .status-dot.live {
@@ -233,6 +270,54 @@ svg {
 .status-dot.error {
   background: var(--up);
   box-shadow: 0 0 0 3px var(--up-bg);
+}
+
+@keyframes status-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+  }
+  50% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.06);
+  }
+}
+
+/* 顶栏底部 2px 刷新进度条：刷新中平滑流动，完成即隐去 */
+.topbar-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.topbar-progress::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--accent) 45%, #60a5fa 75%, transparent);
+}
+
+.topbar.is-refreshing .topbar-progress {
+  opacity: 1;
+}
+
+.topbar.is-refreshing .topbar-progress::before {
+  animation: topbar-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes topbar-slide {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(350%); }
 }
 
 .status-hint {
@@ -1452,9 +1537,9 @@ svg {
 
   .tabs { display: none; }
 
-  /* 顶部栏属于正文，随页面自然滚走；只有底部 Tab 固定 */
+  /* 顶部栏属于正文，随页面自然滚走；保留 relative 供底边刷新进度条定位 */
   .topbar {
-    position: static;
+    position: relative;
   }
 
   .bottom-nav {
@@ -1543,9 +1628,20 @@ svg {
 
   .tabs { display: none; }
 
-  .topbar-actions { gap: 8px; }
+  .topbar-actions { gap: 7px; min-width: 0; }
 
-  .data-status { font-size: 10.5px; gap: 6px; }
+  .data-status {
+    font-size: 11px;
+    gap: 5px;
+    padding: 3px 7px;
+    border-radius: 7px;
+    max-width: 56vw;
+    overflow: hidden;
+  }
+  .data-status .status-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .status-hint { display: none; }
 
   .refresh-btn {
