@@ -1412,6 +1412,10 @@ function applyIndustryView() {
       indGroup === 'all' ? `${cards.length} 项` : `${visibleCount} / ${cards.length} 项`;
   }
 
+  // 美国行业（费城半导体）不属于中证体系，仅在「全部」视图底部展示作参考
+  const usSection = document.getElementById('section-us-industry');
+  if (usSection) usSection.hidden = indGroup !== 'all';
+
   updateMoveFirstButtons();
 }
 
@@ -2541,6 +2545,8 @@ if (indGroupCtrl) {
       b.classList.toggle('active', b === btn)
     );
     applyIndustryView();
+    refitAllTitles();
+    refitAllPills();
   });
 }
 

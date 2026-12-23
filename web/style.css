@@ -426,6 +426,10 @@ svg {
   margin-bottom: 26px;
 }
 
+.group[hidden] {
+  display: none !important;
+}
+
 .section-title {
   display: flex;
   align-items: center;
