@@ -1259,42 +1259,13 @@ svg {
   border-bottom: none;
 }
 
+.ov-table tbody tr.ov-group-end td {
+  padding-bottom: 8px;
+}
+
 .ov-table tbody tr.ov-group-start td {
-  border-top: 1px dashed rgba(100, 116, 139, 0.38);
-}
-
-/* 核心指数表格分组虚线：国内指数 vs 国际及港澳台指数 */
-.ov-table tbody tr.ov-divider-row td {
-  padding: 5px 0 3px;
-  border-bottom: none;
-}
-
-.ov-divider {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.ov-divider::before {
-  content: "";
-  width: 10px;
-  flex: none;
-  border-top: 1px dashed rgba(100, 116, 139, 0.42);
-}
-
-.ov-divider::after {
-  content: "";
-  flex: 1;
-  border-top: 1px dashed rgba(100, 116, 139, 0.42);
-}
-
-.ov-divider-label {
-  flex: none;
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.3px;
-  color: var(--text-dim);
+  padding-top: 8px;
+  border-top: 1px dashed rgba(100, 116, 139, 0.45);
 }
 
 .ov-table .col-name {
@@ -2058,20 +2029,12 @@ svg {
     line-height: 1.15;
   }
 
-  .ov-table tbody tr.ov-divider-row td {
-    padding: 3px 0 2px;
+  .ov-table tbody tr.ov-group-end td {
+    padding-bottom: 5px;
   }
 
-  .ov-divider {
-    gap: 5px;
-  }
-
-  .ov-divider::before {
-    width: 8px;
-  }
-
-  .ov-divider-label {
-    font-size: 9px;
+  .ov-table tbody tr.ov-group-start td {
+    padding-top: 5px;
   }
 
   .ov-table-indices .col-name { width: 22%; }

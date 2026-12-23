@@ -1803,21 +1803,13 @@ function renderOverviewIndices(indices) {
   let prevTr = null;
   for (const spec of OV_INDEX_LIST) {
     const item = byCode.get(spec.code);
+    const tr = document.createElement('tr');
     if (prevRegion && prevRegion !== spec.region) {
       if (prevTr) prevTr.classList.add('ov-group-end');
-      const divTr = document.createElement('tr');
-      divTr.className = 'ov-divider-row';
-      divTr.setAttribute('aria-hidden', 'true');
-      const divTd = document.createElement('td');
-      divTd.colSpan = 5;
-      divTd.innerHTML =
-        '<div class="ov-divider"><span class="ov-divider-label">国际 · 港澳台</span></div>';
-      divTr.appendChild(divTd);
-      tbody.appendChild(divTr);
+      tr.classList.add('ov-group-start');
     }
     prevRegion = spec.region;
 
-    const tr = document.createElement('tr');
     const tdName = document.createElement('td');
     tdName.className = 'col-name';
     if (item && item.url) {
