@@ -86,6 +86,7 @@ let indPeriod = '1d';
 let indSort = 'custom';
 let indGroup = 'all';
 let ovIndPeriod = '1d';
+let ovFfRange = 'today';
 let cnIndexSortable = null;
 let toastTimer = null;
 let refreshTimer = null;
@@ -2047,19 +2048,26 @@ function renderOverviewIndustries(industries) {
   renderRankList(downEl, topDown, { maxAbs, dirKind: 'down', fmtVal: (v) => fmtSigned(v, '%') });
 }
 
+const OV_FF_RANGE_LABEL = { today: '今日', '5d': '5日', '10d': '10日' };
+
 function renderOverviewFundFlow(fundflow) {
   const inEl = document.getElementById('ov-ff-in');
   const outEl = document.getElementById('ov-ff-out');
+  const subEl = document.getElementById('ov-ff-sub');
   if (!inEl || !outEl) return;
 
-  const today = fundflow && fundflow.today;
-  const inflow = (today && Array.isArray(today.inflow) ? today.inflow : []).slice(0, 3).map((b) => ({
+  if (subEl) {
+    subEl.textContent = `${OV_FF_RANGE_LABEL[ovFfRange] || '今日'}主力`;
+  }
+
+  const bucket = fundflow && fundflow[ovFfRange];
+  const inflow = (bucket && Array.isArray(bucket.inflow) ? bucket.inflow : []).slice(0, 3).map((b) => ({
     displayName: b.name,
     fullName: b.name,
     value: Number(b.amount),
     dir: 'up',
   }));
-  const outflow = (today && Array.isArray(today.outflow) ? today.outflow : []).slice(0, 3).map((b) => ({
+  const outflow = (bucket && Array.isArray(bucket.outflow) ? bucket.outflow : []).slice(0, 3).map((b) => ({
     displayName: b.name,
     fullName: b.name,
     value: Number(b.amount),
@@ -2445,6 +2453,20 @@ if (ovIndPeriodEl) {
       b.classList.toggle('active', b === btn)
     );
     if (state.data) renderOverviewIndustries(state.data.industries);
+  });
+}
+
+// 概览页「资金流向」三档周期切换（今日 / 5日 / 10日）
+const ovFfRangeEl = document.getElementById('ov-ff-range');
+if (ovFfRangeEl) {
+  ovFfRangeEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ff-range]');
+    if (!btn) return;
+    ovFfRange = btn.dataset.ffRange;
+    ovFfRangeEl.querySelectorAll('.ov-seg-btn').forEach((b) =>
+      b.classList.toggle('active', b === btn)
+    );
+    if (state.data) renderOverviewFundFlow(state.data.fundflow);
   });
 }
 

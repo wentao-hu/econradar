@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
   <link rel="dns-prefetch" href="https://econradar-sync.pages.dev" />
   <link rel="preconnect" href="https://econradar-sync.pages.dev" crossorigin />
-  <link rel="stylesheet" href="style.css?v=20261223c" />
+  <link rel="stylesheet" href="style.css?v=20261223d" />
 </head>
 <body>
   <div class="app-shell">
@@ -165,9 +165,16 @@
               <div class="ov-head">
                 <div class="ov-head-left">
                   <h2>资金流向</h2>
-                  <span class="ov-sub">今日主力 TOP3</span>
+                  <span class="ov-sub" id="ov-ff-sub">今日主力</span>
                 </div>
-                <button class="ov-more" type="button" data-jump-page="fundflow">TOP10 ›</button>
+                <div class="ov-head-right">
+                  <div class="ov-seg" id="ov-ff-range" role="group" aria-label="资金流向周期">
+                    <button type="button" class="ov-seg-btn active" data-ff-range="today">今日</button>
+                    <button type="button" class="ov-seg-btn" data-ff-range="5d">5日</button>
+                    <button type="button" class="ov-seg-btn" data-ff-range="10d">10日</button>
+                  </div>
+                  <button class="ov-more" type="button" data-jump-page="fundflow">TOP10 ›</button>
+                </div>
               </div>
               <div class="ov-split">
                 <div class="ov-col">
@@ -346,6 +353,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js?v=20261223c"></script>
+  <script src="app.js?v=20261223d"></script>
 </body>
 </html>
