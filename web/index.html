@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
   <link rel="dns-prefetch" href="https://econradar-sync.pages.dev" />
   <link rel="preconnect" href="https://econradar-sync.pages.dev" crossorigin />
-  <link rel="stylesheet" href="style.css?v=20261222a" />
+  <link rel="stylesheet" href="style.css?v=20261223a" />
 </head>
 <body>
   <div class="app-shell">
@@ -142,9 +142,9 @@
                 </div>
                 <div class="ov-head-right">
                   <div class="ov-seg" id="ov-ind-period" role="group" aria-label="行业表现周期">
-                    <button type="button" class="ov-seg-btn active" data-ind-period="1d">日</button>
-                    <button type="button" class="ov-seg-btn" data-ind-period="5d">5日</button>
-                    <button type="button" class="ov-seg-btn" data-ind-period="20d">20日</button>
+                    <button type="button" class="ov-seg-btn active" data-ind-period="1d">今日</button>
+                    <button type="button" class="ov-seg-btn" data-ind-period="1w">近1周</button>
+                    <button type="button" class="ov-seg-btn" data-ind-period="1m">近1月</button>
                   </div>
                   <button class="ov-more" id="ov-ind-more" type="button" data-jump-page="industry">全部 38 行业 ›</button>
                 </div>
@@ -224,7 +224,7 @@
         <div class="page-head">
           <div>
             <h1>行业概览</h1>
-            <p>38 个中证官方行业/主题（日 / 5日 / 20日走势与成交额）与美国行业</p>
+            <p>38 个中证官方行业/主题（今日 / 近1周 / 近1月走势与成交额）与美国行业</p>
           </div>
           <span class="page-badge" id="industry-count"></span>
         </div>
@@ -232,9 +232,9 @@
         <div class="ind-toolbar" aria-label="行业筛选与排序">
           <div class="ind-toolbar-row">
             <div class="ind-seg" id="ind-period-ctrl" role="group" aria-label="涨跌周期">
-              <button type="button" class="ind-seg-btn active" data-period="1d">日</button>
-              <button type="button" class="ind-seg-btn" data-period="5d">5日</button>
-              <button type="button" class="ind-seg-btn" data-period="20d">20日</button>
+              <button type="button" class="ind-seg-btn active" data-period="1d">今日</button>
+              <button type="button" class="ind-seg-btn" data-period="1w">近1周</button>
+              <button type="button" class="ind-seg-btn" data-period="1m">近1月</button>
             </div>
             <div class="ind-seg ind-sort-ctrl" id="ind-sort-ctrl" role="group" aria-label="排序方式">
               <button type="button" class="ind-seg-btn active" data-sort="custom">自定义</button>
@@ -350,6 +350,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js?v=20261222a"></script>
+  <script src="app.js?v=20261223a"></script>
 </body>
 </html>

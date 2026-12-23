@@ -446,6 +446,9 @@ svg {
 }
 
 .section-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   font-size: 11px;
   font-weight: 500;
@@ -453,7 +456,38 @@ svg {
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.hint-sep {
+  opacity: 0.65;
+}
+
+.hint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+.hint-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.hint-dot-start {
+  background: var(--card);
+  border: 1.4px solid var(--text);
+}
+
+.hint-dot-week {
+  background: var(--accent);
+}
+
+.hint-dot-end {
+  background: var(--text);
 }
 
 .section-count {
@@ -547,21 +581,46 @@ svg {
   font-weight: 600;
 }
 
-/* 中证行业卡片增强：迷你 20 日走势折线 + 点位/副指标紧凑行 */
+/* 中证行业卡片：左主涨跌+点位，右黑色近1月曲线（标起点/近1周/终点）+ 下方两行跨周期涨跌幅 */
 .grid-cn-industry {
-  grid-auto-rows: calc(var(--card-min-height) + 10px);
+  grid-auto-rows: calc(var(--card-min-height) + 14px);
 }
 
-.card-cn-industry .card-row {
+.card-ind-body {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 3px;
+}
+
+.card-ind-left {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.card-ind-left .card-row {
+  width: 100%;
+  min-width: 0;
+}
+
+.card-ind-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
 }
 
 .card-spark {
-  width: 68px;
+  width: 80px;
   height: 26px;
   flex: none;
-  margin-left: auto;
+  margin-top: 1px;
   cursor: help;
 }
 
@@ -572,26 +631,39 @@ svg {
   overflow: visible;
 }
 
-.card-ind-meta {
+.card-ind-subs {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
   font-variant-numeric: tabular-nums;
 }
 
-.card-ind-sub {
+.card-ind-sub-row {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
   font-size: 11px;
-  font-weight: 600;
-  color: var(--text-dim);
+  line-height: 1.28;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.card-ind-sub.up { color: var(--up); }
-.card-ind-sub.down { color: var(--down); }
+.card-ind-sub-val {
+  font-weight: 600;
+  color: var(--flat);
+}
+
+.card-ind-sub-val.up { color: var(--up); }
+.card-ind-sub-val.down { color: var(--down); }
+.card-ind-sub-val.flat { color: var(--flat); }
+
+.card-ind-sub-label {
+  min-width: 30px;
+  text-align: right;
+  font-weight: 500;
+  color: var(--text);
+}
 
 .grid-cn-industry.dnd-locked .card-title .grip {
   display: none;
@@ -1737,7 +1809,7 @@ svg {
   }
 
   .ind-seg-btn {
-    padding: 4px 7px;
+    padding: 4px 6px;
     font-size: 11px;
     border-radius: 6px;
   }
@@ -1761,20 +1833,63 @@ svg {
   }
 
   .grid-cn-industry {
-    grid-auto-rows: calc(var(--card-min-height) + 8px);
+    grid-auto-rows: calc(var(--card-min-height) + 18px);
+  }
+
+  .card-cn-industry {
+    padding: 10px 10px 8px;
+    gap: 4px;
+  }
+
+  .card-ind-body {
+    gap: 5px;
+    margin-top: 2px;
+  }
+
+  .card-ind-left {
+    gap: 5px;
+  }
+
+  .card-ind-right {
+    gap: 3.5px;
   }
 
   .section-hint {
+    gap: 5px;
     font-size: 10px;
+  }
+
+  .hint-item {
+    gap: 2.5px;
+  }
+
+  .hint-dot {
+    width: 5px;
+    height: 5px;
+  }
+
+  .hint-dot-start {
+    border-width: 1.2px;
   }
 
   .card-spark {
-    width: 52px;
-    height: 20px;
+    width: 66px;
+    height: 21px;
+    margin-top: 1px;
   }
 
-  .card-ind-sub {
+  .card-ind-subs {
+    gap: 1.5px;
+  }
+
+  .card-ind-sub-row {
+    gap: 3px;
     font-size: 10px;
+    line-height: 1.24;
+  }
+
+  .card-ind-sub-label {
+    min-width: 27px;
   }
 
   .ov-head-right {
@@ -1946,11 +2061,38 @@ svg {
   }
 }
 
+@media (max-width: 390px) {
+  .card-cn-industry {
+    padding: 9px 9px 7px;
+  }
+
+  .card-ind-body {
+    gap: 4px;
+  }
+
+  .card-spark {
+    width: 60px;
+    height: 20px;
+  }
+
+  .card-ind-sub-row {
+    gap: 2.5px;
+    font-size: 9.5px;
+  }
+
+  .card-ind-sub-label {
+    min-width: 25px;
+  }
+}
+
 @media (max-width: 359px) {
   :root { --grid-cols: 2; --title-size: 12.5px; --pill-size: 14px; }
   .ff-name { width: 70px; }
   .ov-table-indices .col-price { display: none; }
   .ov-table-indices .col-name { width: 30%; }
+  .card-spark { width: 52px; height: 18px; }
+  .card-ind-sub-row { font-size: 9px; gap: 2px; }
+  .card-ind-sub-label { min-width: 23px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

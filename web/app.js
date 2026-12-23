@@ -690,9 +690,9 @@ function sectionNameOfGrid(grid) {
   const section = grid && grid.closest('section');
   const title = section && section.querySelector('.section-title');
   if (!title) return '该板块';
-  // 去掉置顶区的数量角标文本
+  // 去掉置顶区与板块标题里的角标和图例文本
   const clone = title.cloneNode(true);
-  clone.querySelectorAll('.pinned-count').forEach((el) => el.remove());
+  clone.querySelectorAll('.pinned-count, .section-hint, .section-count').forEach((el) => el.remove());
   return clone.textContent.trim() || '该板块';
 }
 
@@ -825,19 +825,19 @@ function applyDetailLink(anchor, item) {
 
 function getIndustryPeriodVal(item, period) {
   if (!item) return null;
-  if (period === '5d') return item.weekPct != null ? Number(item.weekPct) : null;
-  if (period === '20d') return item.monthPct != null ? Number(item.monthPct) : null;
+  if (period === '1w' || period === '5d') return item.weekPct != null ? Number(item.weekPct) : null;
+  if (period === '1m' || period === '20d') return item.monthPct != null ? Number(item.monthPct) : null;
   return item.changePct != null ? Number(item.changePct) : null;
 }
 
-function buildMiniSparkSvg(series, dir) {
+function buildMiniSparkSvg(series, weekAnchorIdx = -1) {
   if (!Array.isArray(series) || series.length < 2) return '';
   const vals = series.map(Number).filter(Number.isFinite);
   if (vals.length < 2) return '';
-  const W = 68;
+  const W = 80;
   const H = 26;
-  const px = 2.5;
-  const py = 3.5;
+  const px = 3.5;
+  const py = 4;
   const min = Math.min(...vals);
   const max = Math.max(...vals);
   const isFlat = max === min;
@@ -850,22 +850,29 @@ function buildMiniSparkSvg(series, dir) {
     .map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`)
     .join(' ');
   const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${H} L${pts[0][0].toFixed(1)},${H} Z`;
-  const baseY = pts[0][1].toFixed(1);
+  const first = pts[0];
+  const baseY = first[1].toFixed(1);
   const last = pts[pts.length - 1];
-  const color = dir === 'up' ? 'var(--up)' : dir === 'down' ? 'var(--down)' : 'var(--flat)';
+  const hasWeekMark =
+    Number.isInteger(weekAnchorIdx) && weekAnchorIdx > 0 && weekAnchorIdx < pts.length - 1;
+  const weekPt = hasWeekMark ? pts[weekAnchorIdx] : null;
+  const color = 'var(--text)';
   return (
     `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">` +
-    `<path d="${areaD}" fill="${color}" fill-opacity="0.09"/>` +
-    `<line x1="${px}" y1="${baseY}" x2="${W - px}" y2="${baseY}" stroke="var(--text-dim)" stroke-opacity="0.45" stroke-width="0.9" stroke-dasharray="2.2,2.2"/>` +
-    `<path d="${lineD}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
-    `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.4" fill="${color}" stroke="var(--card)" stroke-width="1"/>` +
+    `<path d="${areaD}" fill="${color}" fill-opacity="0.06"/>` +
+    `<line x1="${px}" y1="${baseY}" x2="${W - px}" y2="${baseY}" stroke="var(--text-dim)" stroke-opacity="0.72" stroke-width="0.95" stroke-dasharray="2.2,2.2"/>` +
+    `<path d="${lineD}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<circle cx="${first[0].toFixed(1)}" cy="${first[1].toFixed(1)}" r="2.1" fill="var(--card)" stroke="${color}" stroke-width="1.25"/>` +
+    (weekPt
+      ? `<circle cx="${weekPt[0].toFixed(1)}" cy="${weekPt[1].toFixed(1)}" r="2.35" fill="var(--accent)" stroke="var(--card)" stroke-width="0.9"/>`
+      : '') +
+    `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.35" fill="${color}" stroke="var(--card)" stroke-width="0.9"/>` +
     '</svg>'
   );
 }
 
-function getIndustrySparkMeta(item, period) {
-  const is5d = period === '5d';
-  const label = is5d ? '近5日' : '近20日';
+/** 无论当前选中今日 / 近1周 / 近1月，均统一绘制完整近1月曲线，并标出起点、近1周锚点与终点 */
+function getIndustrySparkMeta(item) {
   const rawSeries = Array.isArray(item.series) ? item.series : [];
   const rawDates = Array.isArray(item.seriesDates) ? item.seriesDates : [];
   const pairs = [];
@@ -873,31 +880,57 @@ function getIndustrySparkMeta(item, period) {
     const v = Number(rawSeries[i]);
     if (Number.isFinite(v)) pairs.push({ v, d: rawDates[i] || '' });
   }
-  const sliced = is5d && pairs.length >= 6 ? pairs.slice(-6) : pairs;
-  const series = sliced.map((p) => p.v);
-  const dates = sliced.map((p) => p.d).filter(Boolean);
+  const series = pairs.map((p) => p.v);
+  const dates = pairs.map((p) => p.d);
 
-  const rawPct = is5d ? item.weekPct : item.monthPct;
-  let pct = rawPct != null && Number.isFinite(Number(rawPct)) ? Number(rawPct) : null;
-  if (pct == null && series.length >= 2 && series[0] > 0) {
-    pct = ((series[series.length - 1] - series[0]) / series[0]) * 100;
+  const weekLen =
+    Number.isInteger(item.weekSeriesLen) && item.weekSeriesLen >= 2 ? item.weekSeriesLen : 6;
+  const weekAnchorIdx =
+    pairs.length > weekLen ? pairs.length - weekLen : pairs.length > 2 ? 1 : -1;
+
+  const rawMonthPct = item.monthPct;
+  let monthPct =
+    rawMonthPct != null && Number.isFinite(Number(rawMonthPct)) ? Number(rawMonthPct) : null;
+  if (monthPct == null && series.length >= 2 && series[0] > 0) {
+    monthPct = ((series[series.length - 1] - series[0]) / series[0]) * 100;
   }
-  const dir =
-    pct != null
-      ? directionOf(pct)
-      : series.length >= 2
-        ? directionOf(series[series.length - 1] - series[0])
-        : 'flat';
+  const rawWeekPct = item.weekPct;
+  const weekPct =
+    rawWeekPct != null && Number.isFinite(Number(rawWeekPct)) ? Number(rawWeekPct) : null;
 
-  const dateRange =
-    dates.length >= 2 ? `（${dates[0]} → ${dates[dates.length - 1]}）` : '';
-  const pctStr = pct != null ? fmtSigned(pct, '%') : '--';
+  const firstDate = dates[0] || '';
+  const lastDate = dates[dates.length - 1] || '';
+  const dateRange = firstDate && lastDate ? `（${firstDate} → ${lastDate}）` : '';
+  const monthStr = monthPct != null ? fmtSigned(monthPct, '%', 2) : '--';
   const ptRange =
     series.length >= 2
       ? `，${fmtPrice(series[0])} → ${fmtPrice(series[series.length - 1])}`
       : '';
-  const title = `${label}走势${dateRange}：${pctStr}${ptRange}（虚线为起点，终点高于起点红、低于起点绿）`;
-  return { series, dir, title };
+  const weekInfo =
+    weekAnchorIdx > 0 && weekAnchorIdx < pairs.length - 1
+      ? `｜近1周起点 ${dates[weekAnchorIdx] || ''}${weekPct != null ? `：${fmtSigned(weekPct, '%', 2)}` : ''}`
+      : '';
+  const title = `近1月走势${dateRange}：${monthStr}${ptRange}${weekInfo}（○ 近1月起点/虚线 · 蓝点 近1周起点 · ● 最新终点）`;
+  return { series, weekAnchorIdx, title };
+}
+
+function getIndustrySubRows(item, period) {
+  if (period === '1w' || period === '5d') {
+    return [
+      { label: '今日', val: item.changePct },
+      { label: '近1月', val: item.monthPct },
+    ];
+  }
+  if (period === '1m' || period === '20d') {
+    return [
+      { label: '今日', val: item.changePct },
+      { label: '近1周', val: item.weekPct },
+    ];
+  }
+  return [
+    { label: '近1周', val: item.weekPct },
+    { label: '近1月', val: item.monthPct },
+  ];
 }
 
 function createCard(item) {
@@ -954,18 +987,27 @@ function createCard(item) {
     card.appendChild(row);
     card.appendChild(amt);
   } else if (isCnInd) {
+    const body = document.createElement('div');
+    body.className = 'card-ind-body';
+
+    const left = document.createElement('div');
+    left.className = 'card-ind-left';
+    row.appendChild(pill);
+    left.appendChild(row);
+    left.appendChild(price);
+
+    const right = document.createElement('div');
+    right.className = 'card-ind-right';
     const spark = document.createElement('div');
     spark.className = 'card-spark';
-    row.appendChild(pill);
-    row.appendChild(spark);
-    card.appendChild(row);
-    const metaRow = document.createElement('div');
-    metaRow.className = 'card-ind-meta';
-    const sub = document.createElement('span');
-    sub.className = 'card-ind-sub';
-    metaRow.appendChild(price);
-    metaRow.appendChild(sub);
-    card.appendChild(metaRow);
+    const subs = document.createElement('div');
+    subs.className = 'card-ind-subs';
+    right.appendChild(spark);
+    right.appendChild(subs);
+
+    body.appendChild(left);
+    body.appendChild(right);
+    card.appendChild(body);
   } else {
     row.appendChild(pill);
     row.appendChild(amt);
@@ -986,7 +1028,7 @@ function updateCard(card, item) {
   const pillEl = card.querySelector('.pill');
   const amtEl = card.querySelector('.change-amt');
   const sparkEl = card.querySelector('.card-spark');
-  const indSubEl = card.querySelector('.card-ind-sub');
+  const indSubsEl = card.querySelector('.card-ind-subs');
   const timeEl = card.querySelector('.card-time');
 
   if (item.error) {
@@ -1003,9 +1045,8 @@ function updateCard(card, item) {
       sparkEl.innerHTML = '';
       sparkEl.removeAttribute('title');
     }
-    if (indSubEl) {
-      indSubEl.textContent = '';
-      indSubEl.className = 'card-ind-sub';
+    if (indSubsEl) {
+      indSubsEl.innerHTML = '';
     }
     timeEl.textContent = '';
     fitPill(card.querySelector('.card-row'));
@@ -1047,19 +1088,19 @@ function updateCard(card, item) {
     return;
   }
 
-  // 中证行业/主题：按所选周期（日 / 5日 / 20日）联动大字涨跌与走势线，虚线标出起点以直观呈现颜色依据
+  // 中证行业/主题：按所选周期（今日 / 近1周 / 近1月）展示主涨跌、黑色迷你走势线（带水平起点虚线）及下方两行其余周期涨跌幅
   if (item.group === 'cnIndex') {
     const pct = getIndustryPeriodVal(item, indPeriod);
     const showVal = pct != null ? pct : Number(item.changePct);
     const dir = directionOf(showVal);
     pillEl.className = `pill ${dir}`;
-    pillEl.textContent = Number.isFinite(showVal) ? fmtSigned(showVal, '%') : '--';
+    pillEl.textContent = Number.isFinite(showVal) ? fmtSigned(showVal, '%', 2) : '--';
     priceEl.textContent = fmtPrice(item.price);
     priceEl.className = 'card-price';
 
     if (sparkEl) {
-      const sparkMeta = getIndustrySparkMeta(item, indPeriod);
-      sparkEl.innerHTML = buildMiniSparkSvg(sparkMeta.series, sparkMeta.dir);
+      const sparkMeta = getIndustrySparkMeta(item);
+      sparkEl.innerHTML = buildMiniSparkSvg(sparkMeta.series, sparkMeta.weekAnchorIdx);
       if (sparkMeta.series.length >= 2) {
         sparkEl.title = sparkMeta.title;
       } else {
@@ -1067,27 +1108,27 @@ function updateCard(card, item) {
       }
     }
 
-    if (indSubEl) {
-      let subText = '';
-      let subDir = '';
-      if (indPeriod === '1d') {
-        // 「日」视图下右侧曲线为近20日走势，正下方绑定同色20日涨跌幅，形成「左今日 · 右20日」清晰对照
-        if (item.monthPct != null) {
-          subText = `20日 ${fmtSigned(Number(item.monthPct), '%', 1)}`;
-          subDir = directionOf(Number(item.monthPct));
-        } else if (item.weekPct != null) {
-          subText = `5日 ${fmtSigned(Number(item.weekPct), '%', 1)}`;
-          subDir = directionOf(Number(item.weekPct));
-        }
-      } else if (indPeriod === '5d' && item.monthPct != null) {
-        subText = `20日 ${fmtSigned(Number(item.monthPct), '%', 1)}`;
-        subDir = directionOf(Number(item.monthPct));
-      } else if (indPeriod === '20d' && item.changePct != null) {
-        subText = `日 ${fmtSigned(Number(item.changePct), '%', 1)}`;
-        subDir = directionOf(Number(item.changePct));
+    if (indSubsEl) {
+      indSubsEl.innerHTML = '';
+      for (const entry of getIndustrySubRows(item, indPeriod)) {
+        const rowEl = document.createElement('div');
+        rowEl.className = 'card-ind-sub-row';
+
+        const hasVal = entry.val != null && Number.isFinite(Number(entry.val));
+        const num = hasVal ? Number(entry.val) : null;
+        const valDir = hasVal ? directionOf(num) : 'flat';
+
+        const valEl = document.createElement('span');
+        valEl.className = `card-ind-sub-val ${valDir}`;
+        valEl.textContent = hasVal ? fmtSigned(num, '%', 2) : '--';
+
+        const labelEl = document.createElement('span');
+        labelEl.className = 'card-ind-sub-label';
+        labelEl.textContent = entry.label;
+
+        rowEl.append(valEl, labelEl);
+        indSubsEl.appendChild(rowEl);
       }
-      indSubEl.textContent = subText;
-      indSubEl.className = subDir ? `card-ind-sub ${subDir}` : 'card-ind-sub';
     }
 
     const shortDate = String(item.time || '').replace(/^\d{4}-/, '');
@@ -1250,8 +1291,12 @@ function applyIndustryView() {
 
   const hintEl = document.getElementById('cn-spark-hint');
   if (hintEl) {
-    hintEl.textContent =
-      indPeriod === '5d' ? '近5日曲线 · 虚线为起点' : '近20日曲线 · 虚线为起点';
+    hintEl.innerHTML =
+      '近1月曲线' +
+      '<span class="hint-sep" aria-hidden="true">·</span>' +
+      '<span class="hint-item"><span class="hint-dot hint-dot-start" aria-hidden="true"></span>起点</span>' +
+      '<span class="hint-item"><span class="hint-dot hint-dot-week" aria-hidden="true"></span>近1周</span>' +
+      '<span class="hint-item"><span class="hint-dot hint-dot-end" aria-hidden="true"></span>最新</span>';
   }
 
   const countEl = document.getElementById('cn-index-count');
@@ -1822,7 +1867,7 @@ function shortIndustryName(name) {
   return String(name || '').replace(/行业$/, '');
 }
 
-const OV_IND_PERIOD_LABEL = { '1d': '日', '5d': '近5日', '20d': '近20日' };
+const OV_IND_PERIOD_LABEL = { '1d': '今日', '1w': '近1周', '1m': '近1月' };
 
 function renderOverviewIndustries(industries) {
   const upEl = document.getElementById('ov-ind-up');
@@ -1844,7 +1889,7 @@ function renderOverviewIndustries(industries) {
   if (dateEl) {
     const sampleTime = allCn.find((it) => it.time)?.time || '';
     const m = sampleTime.match(/\d{4}-(\d{2}-\d{2})/);
-    const pLab = OV_IND_PERIOD_LABEL[ovIndPeriod] || '日';
+    const pLab = OV_IND_PERIOD_LABEL[ovIndPeriod] || '今日';
     dateEl.textContent = m ? `${m[1]} · ${pLab}` : `${pLab} TOP3`;
   }
 
@@ -2263,7 +2308,7 @@ for (const grid of Object.values(grids)) setupGridDnd(grid);
 for (const grid of Object.values(pinnedGrids)) setupPinnedDnd(grid);
 applyIndustryView();
 
-// 概览页「行业表现」三档周期切换（日 / 5日 / 20日）
+// 概览页「行业表现」三档周期切换（今日 / 近1周 / 近1月）
 const ovIndPeriodEl = document.getElementById('ov-ind-period');
 if (ovIndPeriodEl) {
   ovIndPeriodEl.addEventListener('click', (e) => {
