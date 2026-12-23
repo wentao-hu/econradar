@@ -54,6 +54,9 @@ const toastEl = document.getElementById('toast');
 const marketCountEl = document.getElementById('market-count');
 const industryCountEl = document.getElementById('industry-count');
 
+const APP_VERSION = '20261223g';
+const VERSION_RELOAD_KEY = 'econradar-reloaded-ver';
+const VERSION_CHECK_GAP_MS = 30 * 1000;
 const CACHE_KEY = 'econradar-web-latest-v1';
 const ORDER_PREFIX = 'econradar-web-card-order:';
 const PIN_KEY = 'econradar-web-pinned-v1';
@@ -145,9 +148,17 @@ document.querySelectorAll('[data-jump-page]').forEach((btn) => {
   btn.addEventListener('click', () => switchPage(btn.dataset.jumpPage, { historyMode: 'push' }));
 });
 
-// 首屏固定进「概览」，建立初始历史栈基准；后续跳去市场/行业/资金时压栈，
-// 手机左边缘右滑、浏览器/系统返回键及页内右滑手势均可直接回退到上一页（概览）
-switchPage('overview', { historyMode: 'replace' });
+// 若刚因发现新版本自动热重载回来，清理地址栏中的 ?_v 防缓存参数并留在原页面；
+// 普通首次打开固定进「概览」，建立初始历史栈基准以便手机边缘右滑 / 返回键回退
+const initialUrl = new URL(location.href);
+const reloadedForVersion = initialUrl.searchParams.has('_v');
+if (reloadedForVersion) {
+  initialUrl.searchParams.delete('_v');
+  history.replaceState(null, '', `${initialUrl.pathname}${initialUrl.search}${initialUrl.hash}`);
+}
+const initialHashPage = location.hash.replace('#', '');
+const bootPage = reloadedForVersion && pages[initialHashPage] ? initialHashPage : 'overview';
+switchPage(bootPage, { historyMode: 'replace' });
 
 window.addEventListener('popstate', (e) => {
   const st = e.state && typeof e.state === 'object' ? e.state : null;
@@ -2355,11 +2366,45 @@ async function loadData({ reason = 'open', manual = false, forceAll = false } = 
   }
 }
 
+let swRegistration = null;
+let swReloading = false;
+let lastVersionCheckAt = 0;
+
+/** 检测远端 version.json：一旦发现新发版，穿透 600s CDN/HTTP 缓存自动重载到最新前端代码 */
+async function checkAppVersionUpdate({ force = false } = {}) {
+  if (swReloading || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+  const now = Date.now();
+  if (!force && now - lastVersionCheckAt < VERSION_CHECK_GAP_MS) return;
+  lastVersionCheckAt = now;
+
+  if (swRegistration) swRegistration.update().catch(() => {});
+
+  try {
+    const res = await fetch(`version.json?_=${now}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const info = await res.json();
+    const remoteVer = info && typeof info.v === 'string' ? info.v.trim() : '';
+    if (!remoteVer || remoteVer === APP_VERSION) return;
+
+    // 防循环保护：同一目标版本单次会话只自动重载一次
+    try {
+      if (sessionStorage.getItem(VERSION_RELOAD_KEY) === remoteVer) return;
+      sessionStorage.setItem(VERSION_RELOAD_KEY, remoteVer);
+    } catch (_) { /* 隐私模式禁用 sessionStorage 时继续重载 */ }
+
+    swReloading = true;
+    const nextUrl = new URL(location.href);
+    nextUrl.searchParams.set('_v', remoteVer);
+    location.replace(nextUrl.toString());
+  } catch (_) { /* 离线或临时抖动时忽略，下次切回再检 */ }
+}
+
 function handleBecameVisible() {
   if (document.hidden) {
     stopBackgroundTimers();
     return;
   }
+  checkAppVersionUpdate({ force: true });
   pullOrders();
   startSyncPull();
 
@@ -2397,6 +2442,7 @@ if (cached) {
 }
 
 if (!document.hidden) {
+  checkAppVersionUpdate({ force: true });
   loadData({ reason: 'open' });
   pullOrders();
   startSyncPull();
@@ -2404,7 +2450,10 @@ if (!document.hidden) {
   renderStatus();
 }
 
-refreshBtn.addEventListener('click', () => loadData({ reason: 'manual', manual: true }));
+refreshBtn.addEventListener('click', () => {
+  checkAppVersionUpdate({ force: true });
+  loadData({ reason: 'manual', manual: true });
+});
 
 // 刷新失败或部分未更新时，点击状态栏胶囊也可直接触发重试（手机端触控更顺手）
 dataStatusEl.addEventListener('click', () => {
@@ -2542,9 +2591,21 @@ if (indGroupCtrl) {
   });
 }
 
-// 注册 Service Worker：满足 Chrome「安装为应用」的条件，并提供离线兜底
+// 注册 Service Worker：updateViaCache:'none' 绕过 600s HTTP 缓存；新版接管时自动重载生效
 if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || swReloading) return;
+    swReloading = true;
+    location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        swRegistration = reg;
+        reg.update().catch(() => {});
+      })
+      .catch(() => {});
   });
 }
