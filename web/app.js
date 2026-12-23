@@ -25,14 +25,12 @@ const pages = {
   fundflow: document.getElementById('page-fundflow'),
 };
 
-// 置顶区：每个页面一块，卡片可从该页任意板块移入
+// 置顶区：仅市场页保留置顶区；行业页改用单卡一键「放在首位」
 const pinnedGrids = {
   market: document.getElementById('grid-pinned-market'),
-  industry: document.getElementById('grid-pinned-industry'),
 };
 const pinnedSections = {
   market: document.getElementById('pinned-market'),
-  industry: document.getElementById('pinned-industry'),
 };
 
 // 普通板块 -> 所属页面，决定置顶卡片放在哪一页
@@ -396,15 +394,16 @@ function applySavedOrder(grid) {
 
 let syncTimer = null;
 
-function isCnIndexViewActive() {
-  return indSort !== 'custom' || indGroup !== 'all';
+/** 仅自动涨跌排行时锁定手动排序；自定义模式下「全部」与任意分类标签内均可拖拽与置首 */
+function isCnIndexSortLocked() {
+  return indSort !== 'custom';
 }
 
-/** 收集当前所有板块的卡片顺序（以 DOM 为准；中证行业处于筛选/排序视图时保持已存自定义顺序，不污染跨设备 KV） */
+/** 收集当前所有板块的卡片顺序（以 DOM 为准；中证行业处于自动排行时保持已存自定义顺序，不污染跨设备 KV） */
 function collectOrders() {
   const orders = {};
   for (const grid of Object.values(grids)) {
-    if (grid === grids.cnIndex && isCnIndexViewActive()) {
+    if (grid === grids.cnIndex && isCnIndexSortLocked()) {
       try {
         const saved = JSON.parse(localStorage.getItem(orderKey(grid)) || 'null');
         if (Array.isArray(saved) && saved.length) orders[grid.id] = saved;
@@ -469,6 +468,7 @@ async function pullOrders() {
     for (const grid of Object.values(grids)) applySavedOrder(grid);
     applyPins();
     applyIndustryView();
+    updateMoveFirstButtons();
     refitAllTitles();
     refitAllPills();
   } catch (_) { /* 离线时保持本地顺序 */ }
@@ -588,7 +588,9 @@ function togglePin(card) {
 function sortableOptions(onEnd) {
   return {
     animation: 160,
-    draggable: '.card:not(.skeleton)',
+    draggable: '.card:not(.skeleton):not([hidden])',
+    filter: '.pin, .card-move-first',
+    preventOnFilter: false,
     delay: 260,
     delayOnTouchOnly: true,
     touchStartThreshold: 4,
@@ -616,6 +618,7 @@ function setupGridDnd(grid) {
       isDragging = false;
       reorderUsMacroGrid();
       saveOrder(grid);
+      updateMoveFirstButtons();
     })
   );
   if (grid === grids.cnIndex) cnIndexSortable = instance;
@@ -705,14 +708,40 @@ function flashMovedCard(card) {
   card._moveFlashTimer = setTimeout(() => card.classList.remove('just-moved'), 700);
 }
 
-/** 将卡片移动到其当前所在板块（普通板块或置顶区）首位并持久化同步 */
+function firstVisibleCardOfGrid(grid) {
+  return grid ? grid.querySelector('.card:not(.skeleton):not([hidden])') : null;
+}
+
+/** 同步行业卡片右上角「放在首位」按钮的当前状态（首位禁用 / 自动排行提示） */
+function updateMoveFirstButtons() {
+  const lockedCn = isCnIndexSortLocked();
+  for (const grid of [grids.cnIndex, grids.usIndustry]) {
+    if (!grid) continue;
+    const firstVisible = firstVisibleCardOfGrid(grid);
+    const isLocked = grid === grids.cnIndex && lockedCn;
+    grid.querySelectorAll('.card:not(.skeleton)').forEach((card) => {
+      const btn = card.querySelector('.card-move-first');
+      if (!btn) return;
+      const isFirst = !isLocked && firstVisible === card;
+      btn.classList.toggle('is-first', isFirst);
+      btn.classList.toggle('is-locked', isLocked);
+      btn.setAttribute('aria-disabled', String(isFirst));
+      btn.title = isLocked ? '切回自定义可调整顺序' : isFirst ? '已在首位' : '放在首位';
+    });
+  }
+}
+
+/** 将卡片移动到其当前所在板块（或当前行业分类标签）首位并持久化同步 */
 function moveCardToFirst(card) {
   const grid = card.parentElement;
   if (!grid || !ALL_SORTABLE_GRIDS.has(grid)) return;
   if (grid === grids.usmacro && card.classList.contains('no-data')) return;
-  if (grid === grids.cnIndex && isCnIndexViewActive()) return;
+  if (grid === grids.cnIndex && isCnIndexSortLocked()) {
+    showToast('当前为自动排行模式，切回「自定义」即可调整顺序');
+    return;
+  }
 
-  const firstCard = grid.querySelector('.card:not(.skeleton)');
+  const firstCard = firstVisibleCardOfGrid(grid);
   if (!firstCard || firstCard === card) return;
 
   grid.insertBefore(card, firstCard);
@@ -726,12 +755,17 @@ function moveCardToFirst(card) {
     saveOrder(grid);
   }
 
+  updateMoveFirstButtons();
   refitAllTitles();
   refitAllPills();
   flashMovedCard(card);
 
   const name = card.querySelector('.card-title .name')?.textContent?.trim() || card.dataset.code;
-  showToast(`已将「${name}」放在「${sectionNameOfGrid(grid)}」首位`);
+  const scope =
+    grid === grids.cnIndex && indGroup !== 'all'
+      ? IND_GROUP_BASE_LABELS[indGroup] || sectionNameOfGrid(grid)
+      : sectionNameOfGrid(grid);
+  showToast(`已将「${name}」放在「${scope}」首位`);
 }
 
 function openContextMenu(card, clientX, clientY) {
@@ -743,9 +777,9 @@ function openContextMenu(card, clientX, clientY) {
   ctxTargetCard = card;
   card.classList.add('context-active');
 
-  const firstCard = grid.querySelector('.card:not(.skeleton)');
+  const firstCard = firstVisibleCardOfGrid(grid);
   const isNoDataMacro = grid === grids.usmacro && card.classList.contains('no-data');
-  const isLockedCnInd = grid === grids.cnIndex && isCnIndexViewActive();
+  const isLockedCnInd = grid === grids.cnIndex && isCnIndexSortLocked();
   const isAlreadyFirst = firstCard === card;
 
   const labelEl = ctxMoveBtn.querySelector('.card-context-label');
@@ -871,7 +905,7 @@ function buildMiniSparkSvg(series, weekAnchorIdx = -1) {
   );
 }
 
-/** 无论当前选中今日 / 近1周 / 近1月，均统一绘制完整近1月曲线，并标出起点、近1周锚点与终点 */
+/** 无论当前选中今日 / 1周 / 1月，均统一绘制完整1月曲线，并标出起点、1周锚点与终点 */
 function getIndustrySparkMeta(item) {
   const rawSeries = Array.isArray(item.series) ? item.series : [];
   const rawDates = Array.isArray(item.seriesDates) ? item.seriesDates : [];
@@ -908,9 +942,9 @@ function getIndustrySparkMeta(item) {
       : '';
   const weekInfo =
     weekAnchorIdx > 0 && weekAnchorIdx < pairs.length - 1
-      ? `｜近1周起点 ${dates[weekAnchorIdx] || ''}${weekPct != null ? `：${fmtSigned(weekPct, '%', 2)}` : ''}`
+      ? `｜1周起点 ${dates[weekAnchorIdx] || ''}${weekPct != null ? `：${fmtSigned(weekPct, '%', 2)}` : ''}`
       : '';
-  const title = `近1月走势${dateRange}：${monthStr}${ptRange}${weekInfo}（○ 近1月起点/虚线 · 蓝点 近1周起点 · ● 最新终点）`;
+  const title = `1月走势${dateRange}：${monthStr}${ptRange}${weekInfo}（○ 1月起点/虚线 · 蓝点 1周起点 · ● 最新终点）`;
   return { series, weekAnchorIdx, title };
 }
 
@@ -918,18 +952,18 @@ function getIndustrySubRows(item, period) {
   if (period === '1w' || period === '5d') {
     return [
       { label: '今日', val: item.changePct },
-      { label: '近1月', val: item.monthPct },
+      { label: '1月', val: item.monthPct },
     ];
   }
   if (period === '1m' || period === '20d') {
     return [
       { label: '今日', val: item.changePct },
-      { label: '近1周', val: item.weekPct },
+      { label: '1周', val: item.weekPct },
     ];
   }
   return [
-    { label: '近1周', val: item.weekPct },
-    { label: '近1月', val: item.monthPct },
+    { label: '1周', val: item.weekPct },
+    { label: '1月', val: item.monthPct },
   ];
 }
 
@@ -938,6 +972,7 @@ function createCard(item) {
   card.className = 'card loading';
   const valueFirst = item.group === 'usmacro';
   const isCnInd = item.group === 'cnIndex';
+  const isIndustryCard = isCnInd || item.group === 'usIndustry';
   if (valueFirst) card.classList.add('card-value-first');
   if (isCnInd) card.classList.add('card-cn-industry');
   card.dataset.code = item.code;
@@ -945,23 +980,46 @@ function createCard(item) {
 
   const title = document.createElement('div');
   title.className = 'card-title';
+  // 行业页卡片取消置顶，直接提供一键「放在首位」按钮；市场页保留置顶图钉
+  const actionBtnHtml = isIndustryCard
+    ? '<span class="card-move-first" role="button" tabindex="0" title="放在首位" aria-label="放在首位">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M5 5h14"/>' +
+      '<path d="M12 19V9"/>' +
+      '<polyline points="7 14 12 9 17 14"/>' +
+      '</svg></span>'
+    : '<span class="pin" role="button" tabindex="0" title="置顶" aria-pressed="false">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 17v5"/>' +
+      '<path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>' +
+      '</svg></span>';
   title.innerHTML =
     '<a class="name" target="_blank" rel="noopener noreferrer" draggable="false"></a>' +
-    '<span class="pin" role="button" tabindex="0" title="置顶" aria-pressed="false">' +
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M12 17v5"/>' +
-    '<path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>' +
-    '</svg></span>' +
+    actionBtnHtml +
     '<span class="grip" title="按住拖动卡片">⠿</span>';
   applyTitle(title, item.name);
-  const pinBtn = title.querySelector('.pin');
-  pinBtn.addEventListener('click', () => togglePin(card));
-  pinBtn.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    e.preventDefault();
-    togglePin(card);
-  });
+  if (isIndustryCard) {
+    const moveBtn = title.querySelector('.card-move-first');
+    moveBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      moveCardToFirst(card);
+    });
+    moveBtn.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      moveCardToFirst(card);
+    });
+  } else {
+    const pinBtn = title.querySelector('.pin');
+    pinBtn.addEventListener('click', () => togglePin(card));
+    pinBtn.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      togglePin(card);
+    });
+  }
   const link = title.querySelector('.name');
   applyDetailLink(link, item);
 
@@ -1088,7 +1146,7 @@ function updateCard(card, item) {
     return;
   }
 
-  // 中证行业/主题：按所选周期（今日 / 近1周 / 近1月）展示主涨跌、黑色迷你走势线（带水平起点虚线）及下方两行其余周期涨跌幅
+  // 中证行业/主题：按所选周期（今日 / 1周 / 1月）展示主涨跌、黑色1月走势线（含起点/1周/最新三点）及下方两行同色跨周期涨跌幅
   if (item.group === 'cnIndex') {
     const pct = getIndustryPeriodVal(item, indPeriod);
     const showVal = pct != null ? pct : Number(item.changePct);
@@ -1111,15 +1169,15 @@ function updateCard(card, item) {
     if (indSubsEl) {
       indSubsEl.innerHTML = '';
       for (const entry of getIndustrySubRows(item, indPeriod)) {
-        const rowEl = document.createElement('div');
-        rowEl.className = 'card-ind-sub-row';
-
         const hasVal = entry.val != null && Number.isFinite(Number(entry.val));
         const num = hasVal ? Number(entry.val) : null;
         const valDir = hasVal ? directionOf(num) : 'flat';
 
+        const rowEl = document.createElement('div');
+        rowEl.className = `card-ind-sub-row ${valDir}`;
+
         const valEl = document.createElement('span');
-        valEl.className = `card-ind-sub-val ${valDir}`;
+        valEl.className = 'card-ind-sub-val';
         valEl.textContent = hasVal ? fmtSigned(num, '%', 2) : '--';
 
         const labelEl = document.createElement('span');
@@ -1131,12 +1189,7 @@ function updateCard(card, item) {
       }
     }
 
-    const shortDate = String(item.time || '').replace(/^\d{4}-/, '');
-    const amtText =
-      item.turnoverYi != null && Number.isFinite(Number(item.turnoverYi))
-        ? `${Number(item.turnoverYi).toFixed(0)}亿`
-        : '';
-    timeEl.textContent = [shortDate, amtText].filter(Boolean).join(' · ');
+    timeEl.textContent = String(item.time || '').replace(/^\d{4}-/, '');
     fitPill(card.querySelector('.card-row'));
     return;
   }
@@ -1188,8 +1241,10 @@ function ensureCards(items) {
     if (existing) {
       existing._homeGrid = target;
       // 指标调整分组（如国债独立为债券市场板块）时，把已有卡片迁到新网格；
-      // 已置顶的卡片留在置顶区，由 applyPins 按新归属重新放置
-      if (!pinnedCodes.includes(item.code) && existing.parentElement !== target) {
+      // 仅对仍有置顶区的页面保留已置顶卡片，无置顶区（行业页）则归位原网格
+      const isPinnedInSection =
+        Boolean(pinnedGrids[pageOfHomeGrid(target)]) && pinnedCodes.includes(item.code);
+      if (!isPinnedInSection && existing.parentElement !== target) {
         target.appendChild(existing);
       }
       continue;
@@ -1221,10 +1276,12 @@ function renderItems(items) {
 const IND_GROUP_BASE_LABELS = {
   all: '全部',
   tech: '科技通信',
-  mfg: '制造能源公用',
-  cons: '消费医药',
-  fin: '金融地产建材',
-  res: '资源国防',
+  mfg: '高端制造',
+  cons: '大消费',
+  med: '医药医疗',
+  mat: '能源材料',
+  fin: '金融地产',
+  util: '公用服务',
 };
 
 function updateIndustryGroupBadges() {
@@ -1239,7 +1296,9 @@ function updateIndustryGroupBadges() {
     const key = btn.dataset.sgroup;
     const base = IND_GROUP_BASE_LABELS[key] || key;
     const n = counts[key] || 0;
-    btn.textContent = n ? `${base} ${n}` : base;
+    btn.innerHTML = n
+      ? `<span class="ind-group-name">${base}</span><span class="ind-group-num">${n}</span>`
+      : `<span class="ind-group-name">${base}</span>`;
   });
 }
 
@@ -1247,12 +1306,12 @@ function applyIndustryView() {
   const grid = grids.cnIndex;
   if (!grid) return;
   const cards = Array.from(grid.querySelectorAll('.card:not(.skeleton)'));
-  const locked = isCnIndexViewActive();
+  const locked = isCnIndexSortLocked();
 
   grid.classList.toggle('dnd-locked', locked);
   if (cnIndexSortable) cnIndexSortable.option('disabled', locked);
 
-  // 1. 分组显隐（置顶区卡片常驻不受筛选影响）
+  // 1. 分组显隐（自定义模式下选中任意标签页仍可自由拖拽与一键置首）
   let visibleCount = 0;
   for (const card of cards) {
     const match = indGroup === 'all' || card.dataset.sgroup === indGroup;
@@ -1260,7 +1319,7 @@ function applyIndustryView() {
     if (match) visibleCount += 1;
   }
 
-  // 2. 排序：自定义模式恢复保存/数据顺序；排行模式按当前周期涨跌幅或成交额临时重排 DOM（不写 KV）
+  // 2. 排序：自定义模式恢复保存/数据顺序；排行模式按当前周期涨跌幅临时重排 DOM（不写 KV）
   if (indSort === 'custom') {
     if (localStorage.getItem(orderKey(grid))) {
       applySavedOrder(grid);
@@ -1271,11 +1330,6 @@ function applyIndustryView() {
     const metricOf = (card) => {
       const it = card._item;
       if (!it || it.error) return null;
-      if (indSort === 'amt_desc') {
-        return it.turnoverYi != null && Number.isFinite(Number(it.turnoverYi))
-          ? Number(it.turnoverYi)
-          : null;
-      }
       return getIndustryPeriodVal(it, indPeriod);
     };
     const sorted = [...cards].sort((a, b) => {
@@ -1292,10 +1346,10 @@ function applyIndustryView() {
   const hintEl = document.getElementById('cn-spark-hint');
   if (hintEl) {
     hintEl.innerHTML =
-      '近1月曲线' +
+      '1月曲线' +
       '<span class="hint-sep" aria-hidden="true">·</span>' +
       '<span class="hint-item"><span class="hint-dot hint-dot-start" aria-hidden="true"></span>起点</span>' +
-      '<span class="hint-item"><span class="hint-dot hint-dot-week" aria-hidden="true"></span>近1周</span>' +
+      '<span class="hint-item"><span class="hint-dot hint-dot-week" aria-hidden="true"></span>1周</span>' +
       '<span class="hint-item"><span class="hint-dot hint-dot-end" aria-hidden="true"></span>最新</span>';
   }
 
@@ -1304,6 +1358,8 @@ function applyIndustryView() {
     countEl.textContent =
       indGroup === 'all' ? `${cards.length} 项` : `${visibleCount} / ${cards.length} 项`;
   }
+
+  updateMoveFirstButtons();
 }
 
 function refreshCnIndustryCards() {
@@ -1867,7 +1923,7 @@ function shortIndustryName(name) {
   return String(name || '').replace(/行业$/, '');
 }
 
-const OV_IND_PERIOD_LABEL = { '1d': '今日', '1w': '近1周', '1m': '近1月' };
+const OV_IND_PERIOD_LABEL = { '1d': '今日', '1w': '1周', '1m': '1月' };
 
 function renderOverviewIndustries(industries) {
   const upEl = document.getElementById('ov-ind-up');
@@ -2308,7 +2364,7 @@ for (const grid of Object.values(grids)) setupGridDnd(grid);
 for (const grid of Object.values(pinnedGrids)) setupPinnedDnd(grid);
 applyIndustryView();
 
-// 概览页「行业表现」三档周期切换（今日 / 近1周 / 近1月）
+// 概览页「行业表现」三档周期切换（今日 / 1周 / 1月）
 const ovIndPeriodEl = document.getElementById('ov-ind-period');
 if (ovIndPeriodEl) {
   ovIndPeriodEl.addEventListener('click', (e) => {

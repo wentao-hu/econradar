@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
   <link rel="dns-prefetch" href="https://econradar-sync.pages.dev" />
   <link rel="preconnect" href="https://econradar-sync.pages.dev" crossorigin />
-  <link rel="stylesheet" href="style.css?v=20261223a" />
+  <link rel="stylesheet" href="style.css?v=20261223b" />
 </head>
 <body>
   <div class="app-shell">
@@ -99,9 +99,9 @@
                   <tr>
                     <th class="col-name">指数</th>
                     <th class="col-num col-price">最新</th>
-                    <th class="col-num col-day">近1日</th>
-                    <th class="col-num">近1周</th>
-                    <th class="col-num">近1月</th>
+                    <th class="col-num col-day">今日</th>
+                    <th class="col-num">1周</th>
+                    <th class="col-num">1月</th>
                   </tr>
                 </thead>
                 <tbody id="ov-indices-body">
@@ -143,8 +143,8 @@
                 <div class="ov-head-right">
                   <div class="ov-seg" id="ov-ind-period" role="group" aria-label="行业表现周期">
                     <button type="button" class="ov-seg-btn active" data-ind-period="1d">今日</button>
-                    <button type="button" class="ov-seg-btn" data-ind-period="1w">近1周</button>
-                    <button type="button" class="ov-seg-btn" data-ind-period="1m">近1月</button>
+                    <button type="button" class="ov-seg-btn" data-ind-period="1w">1周</button>
+                    <button type="button" class="ov-seg-btn" data-ind-period="1m">1月</button>
                   </div>
                   <button class="ov-more" id="ov-ind-more" type="button" data-jump-page="industry">全部 38 行业 ›</button>
                 </div>
@@ -224,7 +224,7 @@
         <div class="page-head">
           <div>
             <h1>行业概览</h1>
-            <p>38 个中证官方行业/主题（今日 / 近1周 / 近1月走势与成交额）与美国行业</p>
+            <p>38 个中证官方行业/主题（今日 / 1周 / 1月走势）与美国行业</p>
           </div>
           <span class="page-badge" id="industry-count"></span>
         </div>
@@ -233,30 +233,26 @@
           <div class="ind-toolbar-row">
             <div class="ind-seg" id="ind-period-ctrl" role="group" aria-label="涨跌周期">
               <button type="button" class="ind-seg-btn active" data-period="1d">今日</button>
-              <button type="button" class="ind-seg-btn" data-period="1w">近1周</button>
-              <button type="button" class="ind-seg-btn" data-period="1m">近1月</button>
+              <button type="button" class="ind-seg-btn" data-period="1w">1周</button>
+              <button type="button" class="ind-seg-btn" data-period="1m">1月</button>
             </div>
             <div class="ind-seg ind-sort-ctrl" id="ind-sort-ctrl" role="group" aria-label="排序方式">
               <button type="button" class="ind-seg-btn active" data-sort="custom">自定义</button>
               <button type="button" class="ind-seg-btn" data-sort="pct_desc">涨幅↓</button>
               <button type="button" class="ind-seg-btn" data-sort="pct_asc">跌幅↑</button>
-              <button type="button" class="ind-seg-btn" data-sort="amt_desc">成交额</button>
             </div>
           </div>
           <div class="ind-groups" id="ind-group-ctrl" role="group" aria-label="行业大类筛选">
             <button type="button" class="ind-group-pill active" data-sgroup="all">全部</button>
             <button type="button" class="ind-group-pill" data-sgroup="tech">科技通信</button>
-            <button type="button" class="ind-group-pill" data-sgroup="mfg">制造能源公用</button>
-            <button type="button" class="ind-group-pill" data-sgroup="cons">消费医药</button>
-            <button type="button" class="ind-group-pill" data-sgroup="fin">金融地产建材</button>
-            <button type="button" class="ind-group-pill" data-sgroup="res">资源国防</button>
+            <button type="button" class="ind-group-pill" data-sgroup="mfg">高端制造</button>
+            <button type="button" class="ind-group-pill" data-sgroup="cons">大消费</button>
+            <button type="button" class="ind-group-pill" data-sgroup="med">医药医疗</button>
+            <button type="button" class="ind-group-pill" data-sgroup="mat">能源材料</button>
+            <button type="button" class="ind-group-pill" data-sgroup="fin">金融地产</button>
+            <button type="button" class="ind-group-pill" data-sgroup="util">公用服务</button>
           </div>
         </div>
-
-        <section class="group pinned-group" id="pinned-industry" hidden>
-          <h2 class="section-title">置顶<span class="pinned-count" id="pinned-count-industry"></span></h2>
-          <div id="grid-pinned-industry" class="grid grid-cn-industry"></div>
-        </section>
 
         <section class="group">
           <h2 class="section-title">中证行业<span class="section-hint" id="cn-spark-hint"></span><span class="section-count" id="cn-index-count"></span></h2>
@@ -350,6 +346,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js?v=20261223a"></script>
+  <script src="app.js?v=20261223b"></script>
 </body>
 </html>

@@ -557,7 +557,11 @@ svg {
 
 .ind-group-pill {
   flex: none;
-  padding: 5px 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--card);
@@ -567,6 +571,11 @@ svg {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.ind-group-num {
+  font-size: 0.9em;
+  opacity: 0.68;
 }
 
 .ind-group-pill:hover {
@@ -581,7 +590,11 @@ svg {
   font-weight: 600;
 }
 
-/* 中证行业卡片：左主涨跌+点位，右黑色近1月曲线（标起点/近1周/终点）+ 下方两行跨周期涨跌幅 */
+.ind-group-pill.active .ind-group-num {
+  opacity: 0.88;
+}
+
+/* 中证行业卡片：左主涨跌+点位，右黑色1月曲线（标起点/1周/最新）+ 下方两行同色跨周期涨跌幅 */
 .grid-cn-industry {
   grid-auto-rows: calc(var(--card-min-height) + 14px);
 }
@@ -646,23 +659,22 @@ svg {
   gap: 4px;
   font-size: 11px;
   line-height: 1.28;
+  color: var(--flat);
   white-space: nowrap;
 }
 
+.card-ind-sub-row.up { color: var(--up); }
+.card-ind-sub-row.down { color: var(--down); }
+.card-ind-sub-row.flat { color: var(--flat); }
+
 .card-ind-sub-val {
   font-weight: 600;
-  color: var(--flat);
 }
 
-.card-ind-sub-val.up { color: var(--up); }
-.card-ind-sub-val.down { color: var(--down); }
-.card-ind-sub-val.flat { color: var(--flat); }
-
 .card-ind-sub-label {
-  min-width: 30px;
+  min-width: 22px;
   text-align: right;
   font-weight: 500;
-  color: var(--text);
 }
 
 .grid-cn-industry.dnd-locked .card-title .grip {
@@ -895,7 +907,8 @@ svg {
 .card-title.title-md { font-size: calc(var(--title-size) - 2px); }
 .card-title.title-sm { font-size: calc(var(--title-size) - 3px); }
 
-.card-title .pin {
+.card-title .pin,
+.card-title .card-move-first {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -907,18 +920,35 @@ svg {
   transition: opacity 0.16s, color 0.16s;
 }
 
-.card-title .pin svg {
+.card-title .pin svg,
+.card-title .card-move-first svg {
   width: 12px;
   height: 12px;
 }
 
-.card:hover .pin {
+.card:hover .pin,
+.card:hover .card-move-first {
   opacity: 0.55;
 }
 
-.card-title .pin:hover {
+.card-title .pin:hover,
+.card-title .card-move-first:hover {
   opacity: 1;
   color: var(--accent);
+}
+
+.card-title .card-move-first.is-first {
+  cursor: default;
+}
+
+.card:hover .card-move-first.is-first,
+.card-title .card-move-first.is-first:hover {
+  opacity: 0.2;
+  color: var(--text-dim);
+}
+
+.card:hover .card-move-first.is-locked {
+  opacity: 0.28;
 }
 
 .card-title .pin.active {
@@ -1774,9 +1804,25 @@ svg {
     font-size: 11px;
     opacity: 0.32;
   }
-  /* 移动端没有 hover，置顶按钮常驻浅色显示 */
-  .card-title .pin { opacity: 0.32; }
-  .card-title .pin svg { width: 11px; height: 11px; }
+  /* 移动端没有 hover，置顶 / 放在首位按钮常驻浅色显示 */
+  .card-title .pin,
+  .card-title .card-move-first {
+    opacity: 0.36;
+  }
+  .card-title .pin svg,
+  .card-title .card-move-first svg {
+    width: 11.5px;
+    height: 11.5px;
+  }
+  .card-title .card-move-first {
+    padding: 2px;
+  }
+  .card-title .card-move-first.is-first {
+    opacity: 0.15;
+  }
+  .card-title .card-move-first.is-locked {
+    opacity: 0.2;
+  }
   .card-row { gap: 6px; }
   .pill { padding: 2px 7px; border-radius: 6px; }
   .change-amt { font-size: 10.5px; }
@@ -1785,10 +1831,10 @@ svg {
     font-size: calc(var(--price-size) + 4px);
   }
 
-  /* 手机端行业工具条：单行周期+排序 + 横向平滑滑动分组药丸，省出首屏看卡片 */
+  /* 手机端行业工具条：单行周期+排序 + 4×2 两行平铺分类标签，无需左右滑动一键直选 */
   .ind-toolbar {
-    gap: 7px;
-    margin-bottom: 11px;
+    gap: 8px;
+    margin-bottom: 12px;
   }
 
   .ind-toolbar-row {
@@ -1809,27 +1855,27 @@ svg {
   }
 
   .ind-seg-btn {
-    padding: 4px 6px;
+    padding: 4px 7px;
     font-size: 11px;
     border-radius: 6px;
   }
 
   .ind-groups {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
-    padding-bottom: 2px;
-  }
-
-  .ind-groups::-webkit-scrollbar {
-    display: none;
+    overflow: visible;
+    padding-bottom: 0;
   }
 
   .ind-group-pill {
-    padding: 4px 10px;
+    width: 100%;
+    min-width: 0;
+    padding: 5.5px 4px;
+    gap: 2.5px;
     font-size: 11px;
+    line-height: 1.2;
+    border-radius: 10px;
   }
 
   .grid-cn-industry {
@@ -1889,7 +1935,7 @@ svg {
   }
 
   .card-ind-sub-label {
-    min-width: 27px;
+    min-width: 20px;
   }
 
   .ov-head-right {
@@ -2062,6 +2108,15 @@ svg {
 }
 
 @media (max-width: 390px) {
+  .ind-groups {
+    gap: 5px;
+  }
+
+  .ind-group-pill {
+    padding: 5px 2px;
+    font-size: 10.5px;
+  }
+
   .card-cn-industry {
     padding: 9px 9px 7px;
   }
@@ -2081,7 +2136,7 @@ svg {
   }
 
   .card-ind-sub-label {
-    min-width: 25px;
+    min-width: 19px;
   }
 }
 
@@ -2090,9 +2145,10 @@ svg {
   .ff-name { width: 70px; }
   .ov-table-indices .col-price { display: none; }
   .ov-table-indices .col-name { width: 30%; }
+  .ind-group-pill { font-size: 10px; padding: 4.5px 2px; gap: 2px; }
   .card-spark { width: 52px; height: 18px; }
   .card-ind-sub-row { font-size: 9px; gap: 2px; }
-  .card-ind-sub-label { min-width: 23px; }
+  .card-ind-sub-label { min-width: 18px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
