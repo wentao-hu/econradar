@@ -49,10 +49,9 @@ const CORS = {
   'Cache-Control': 'no-store',
 };
 
-/** 同实例内存缓存与单飞锁：吸收 KV 最终一致性窗口并合并同刻并发请求 */
+/** 同实例纯数据内存缓存：吸收 KV 最终一致性窗口（严禁缓存跨请求 Promise，防 Cloudflare 请求隔离 502） */
 let memSnapshot = null;
 let memIndexBars = null;
-let inflightRefresh = null;
 
 function beijingStamp(ms) {
   const d = new Date(ms + 8 * 3600 * 1000);
@@ -476,12 +475,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   }
 
   try {
-    if (!inflightRefresh) {
-      inflightRefresh = refreshSnapshot(cached, env, { forceAll, waitUntil }).finally(() => {
-        inflightRefresh = null;
-      });
-    }
-    const fresh = await inflightRefresh;
+    const fresh = await refreshSnapshot(cached, env, { forceAll, waitUntil });
     const freshAge = (Date.now() - Date.parse(fresh.generatedAt)) / 1000;
     return jsonResponse(fresh, {
       cacheState: force ? 'FORCE' : 'MISS',
