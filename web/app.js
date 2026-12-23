@@ -394,12 +394,61 @@ function applySavedOrder(grid) {
 
 let syncTimer = null;
 
+const IND_GROUP_ORDER_ID = 'ind-group-ctrl';
+
+function getIndustryGroupOrder() {
+  const ctrl = document.getElementById(IND_GROUP_ORDER_ID);
+  if (!ctrl) return [];
+  return Array.from(ctrl.querySelectorAll('.ind-group-pill:not([data-sgroup="all"])'))
+    .map((btn) => btn.dataset.sgroup)
+    .filter(Boolean);
+}
+
+function saveIndustryGroupOrder() {
+  try {
+    const order = getIndustryGroupOrder();
+    if (!order.length) return;
+    localStorage.setItem(`${ORDER_PREFIX}${IND_GROUP_ORDER_ID}`, JSON.stringify(order));
+    queueSync();
+  } catch (_) { /* 忽略持久化失败 */ }
+}
+
+function applyIndustryGroupOrder() {
+  const ctrl = document.getElementById(IND_GROUP_ORDER_ID);
+  if (!ctrl) return;
+  let saved = [];
+  try {
+    saved = JSON.parse(localStorage.getItem(`${ORDER_PREFIX}${IND_GROUP_ORDER_ID}`) || '[]');
+  } catch (_) {
+    saved = [];
+  }
+  if (!Array.isArray(saved) || !saved.length) return;
+
+  const allBtn = ctrl.querySelector('.ind-group-pill[data-sgroup="all"]');
+  if (allBtn && ctrl.firstElementChild !== allBtn) {
+    ctrl.insertBefore(allBtn, ctrl.firstElementChild);
+  }
+  const byKey = new Map(
+    Array.from(ctrl.querySelectorAll('.ind-group-pill:not([data-sgroup="all"])')).map((btn) => [
+      btn.dataset.sgroup,
+      btn,
+    ])
+  );
+  for (const key of saved) {
+    const btn = byKey.get(key);
+    if (btn) ctrl.appendChild(btn);
+  }
+  for (const [key, btn] of byKey.entries()) {
+    if (!saved.includes(key)) ctrl.appendChild(btn);
+  }
+}
+
 /** 仅自动涨跌排行时锁定手动排序；自定义模式下「全部」与任意分类标签内均可拖拽与置首 */
 function isCnIndexSortLocked() {
   return indSort !== 'custom';
 }
 
-/** 收集当前所有板块的卡片顺序（以 DOM 为准；中证行业处于自动排行时保持已存自定义顺序，不污染跨设备 KV） */
+/** 收集当前所有板块的卡片与分类标签顺序（中证行业处于自动排行时保持已存自定义顺序，不污染跨设备 KV） */
 function collectOrders() {
   const orders = {};
   for (const grid of Object.values(grids)) {
@@ -415,6 +464,8 @@ function collectOrders() {
     );
     if (codes.length) orders[grid.id] = codes;
   }
+  const groupOrder = getIndustryGroupOrder();
+  if (groupOrder.length) orders[IND_GROUP_ORDER_ID] = groupOrder;
   return orders;
 }
 
@@ -466,6 +517,7 @@ async function pullOrders() {
     }
     localStorage.setItem(SYNC_TIME_KEY, String(remote.updatedAt));
     for (const grid of Object.values(grids)) applySavedOrder(grid);
+    applyIndustryGroupOrder();
     applyPins();
     applyIndustryView();
     updateMoveFirstButtons();
@@ -896,7 +948,7 @@ function buildMiniSparkSvg(series, weekAnchorIdx = -1) {
     `<path d="${areaD}" fill="${color}" fill-opacity="0.06"/>` +
     `<line x1="${px}" y1="${baseY}" x2="${W - px}" y2="${baseY}" stroke="var(--text-dim)" stroke-opacity="0.72" stroke-width="0.95" stroke-dasharray="2.2,2.2"/>` +
     `<path d="${lineD}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>` +
-    `<circle cx="${first[0].toFixed(1)}" cy="${first[1].toFixed(1)}" r="2.1" fill="var(--card)" stroke="${color}" stroke-width="1.25"/>` +
+    `<circle cx="${first[0].toFixed(1)}" cy="${first[1].toFixed(1)}" r="2.35" fill="var(--spark-start)" stroke="var(--card)" stroke-width="0.9"/>` +
     (weekPt
       ? `<circle cx="${weekPt[0].toFixed(1)}" cy="${weekPt[1].toFixed(1)}" r="2.35" fill="var(--accent)" stroke="var(--card)" stroke-width="0.9"/>`
       : '') +
@@ -944,7 +996,7 @@ function getIndustrySparkMeta(item) {
     weekAnchorIdx > 0 && weekAnchorIdx < pairs.length - 1
       ? `｜1周起点 ${dates[weekAnchorIdx] || ''}${weekPct != null ? `：${fmtSigned(weekPct, '%', 2)}` : ''}`
       : '';
-  const title = `1月走势${dateRange}：${monthStr}${ptRange}${weekInfo}（○ 1月起点/虚线 · 蓝点 1周起点 · ● 最新终点）`;
+  const title = `1月走势${dateRange}：${monthStr}${ptRange}${weekInfo}（灰点 1月起点/虚线 · 蓝点 1周起点 · 黑点 最新终点）`;
   return { series, weekAnchorIdx, title };
 }
 
@@ -1743,12 +1795,24 @@ function renderOverviewIndices(indices) {
   tbody.innerHTML = '';
 
   let prevRegion = '';
+  let prevTr = null;
   for (const spec of OV_INDEX_LIST) {
     const item = byCode.get(spec.code);
-    const tr = document.createElement('tr');
-    if (prevRegion && prevRegion !== spec.region) tr.classList.add('ov-group-start');
+    if (prevRegion && prevRegion !== spec.region) {
+      if (prevTr) prevTr.classList.add('ov-group-end');
+      const divTr = document.createElement('tr');
+      divTr.className = 'ov-divider-row';
+      divTr.setAttribute('aria-hidden', 'true');
+      const divTd = document.createElement('td');
+      divTd.colSpan = 5;
+      divTd.innerHTML =
+        '<div class="ov-divider"><span class="ov-divider-label">国际 · 港澳台</span></div>';
+      divTr.appendChild(divTd);
+      tbody.appendChild(divTr);
+    }
     prevRegion = spec.region;
 
+    const tr = document.createElement('tr');
     const tdName = document.createElement('td');
     tdName.className = 'col-name';
     if (item && item.url) {
@@ -1783,6 +1847,7 @@ function renderOverviewIndices(indices) {
 
     tr.append(tdName, tdPrice, tdDay, tdWeek, tdMonth);
     tbody.appendChild(tr);
+    prevTr = tr;
   }
 }
 
@@ -1800,12 +1865,17 @@ function renderOverviewBonds(indices, usbond) {
   // 桌面端：5 行报价表（收益率 + 日变动 BP，不展示相对百分比）
   tbody.innerHTML = '';
   let prevRegion = '';
+  let prevTr = null;
   for (const spec of OV_BOND_LIST) {
     const item = byCode.get(spec.code);
     const valid = item && !item.error;
     const tr = document.createElement('tr');
-    if (prevRegion && prevRegion !== spec.region) tr.classList.add('ov-group-start');
+    if (prevRegion && prevRegion !== spec.region) {
+      if (prevTr) prevTr.classList.add('ov-group-end');
+      tr.classList.add('ov-group-start');
+    }
     prevRegion = spec.region;
+    prevTr = tr;
 
     const tdName = document.createElement('td');
     tdName.className = 'col-name';
@@ -2405,9 +2475,43 @@ if (indSortCtrl) {
   });
 }
 
-const indGroupCtrl = document.getElementById('ind-group-ctrl');
+let groupDragEndedAt = 0;
+
+function setupIndustryGroupDnd() {
+  const ctrl = document.getElementById(IND_GROUP_ORDER_ID);
+  if (!window.Sortable || !ctrl) return;
+  window.Sortable.create(ctrl, {
+    animation: 160,
+    draggable: '.ind-group-pill:not([data-sgroup="all"])',
+    delay: 260,
+    delayOnTouchOnly: true,
+    touchStartThreshold: 4,
+    forceFallback: true,
+    fallbackTolerance: 4,
+    fallbackOnBody: true,
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    dragClass: 'sortable-drag',
+    onMove: (evt) => !evt.related || evt.related.dataset.sgroup !== 'all',
+    onStart: () => {
+      isDragging = true;
+      closeContextMenu();
+    },
+    onEnd: () => {
+      isDragging = false;
+      groupDragEndedAt = Date.now();
+      saveIndustryGroupOrder();
+    },
+  });
+}
+
+applyIndustryGroupOrder();
+setupIndustryGroupDnd();
+
+const indGroupCtrl = document.getElementById(IND_GROUP_ORDER_ID);
 if (indGroupCtrl) {
   indGroupCtrl.addEventListener('click', (e) => {
+    if (Date.now() - groupDragEndedAt < 180) return;
     const btn = e.target.closest('[data-sgroup]');
     if (!btn) return;
     indGroup = btn.dataset.sgroup;

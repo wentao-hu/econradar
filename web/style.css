@@ -14,6 +14,7 @@
   --text: #0f172a;
   --text-secondary: #475569;
   --text-dim: #94a3b8;
+  --spark-start: #64748b;
   --accent: #2563eb;
   --accent-soft: rgba(37, 99, 235, 0.09);
   --up: #dc2626;
@@ -478,8 +479,7 @@ svg {
 }
 
 .hint-dot-start {
-  background: var(--card);
-  border: 1.4px solid var(--text);
+  background: var(--spark-start);
 }
 
 .hint-dot-week {
@@ -592,6 +592,25 @@ svg {
 
 .ind-group-pill.active .ind-group-num {
   opacity: 0.88;
+}
+
+.ind-group-pill.sortable-ghost {
+  opacity: 0.35;
+  border-style: dashed;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ind-group-pill.sortable-chosen {
+  box-shadow: var(--shadow-sm);
+}
+
+.ind-group-pill.sortable-drag {
+  opacity: 0.96;
+  transform: scale(1.04);
+  box-shadow: 0 12px 26px -12px rgba(15, 23, 42, 0.38);
+  cursor: grabbing;
 }
 
 /* 中证行业卡片：左主涨跌+点位，右黑色1月曲线（标起点/1周/最新）+ 下方两行同色跨周期涨跌幅 */
@@ -1231,12 +1250,47 @@ svg {
   white-space: nowrap;
 }
 
-.ov-table tbody tr:last-child td {
+.ov-table tbody tr:last-child td,
+.ov-table tbody tr.ov-group-end td {
   border-bottom: none;
 }
 
 .ov-table tbody tr.ov-group-start td {
-  border-top: 1px solid var(--border-strong);
+  border-top: 1px dashed rgba(100, 116, 139, 0.38);
+}
+
+/* 核心指数表格分组虚线：国内指数 vs 国际及港澳台指数 */
+.ov-table tbody tr.ov-divider-row td {
+  padding: 5px 0 3px;
+  border-bottom: none;
+}
+
+.ov-divider {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ov-divider::before {
+  content: "";
+  width: 10px;
+  flex: none;
+  border-top: 1px dashed rgba(100, 116, 139, 0.42);
+}
+
+.ov-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed rgba(100, 116, 139, 0.42);
+}
+
+.ov-divider-label {
+  flex: none;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.3px;
+  color: var(--text-dim);
 }
 
 .ov-table .col-name {
@@ -1914,10 +1968,6 @@ svg {
     height: 5px;
   }
 
-  .hint-dot-start {
-    border-width: 1.2px;
-  }
-
   .card-spark {
     width: 66px;
     height: 21px;
@@ -2002,6 +2052,22 @@ svg {
     padding: 3.5px 2px;
     font-size: 11px;
     line-height: 1.15;
+  }
+
+  .ov-table tbody tr.ov-divider-row td {
+    padding: 3px 0 2px;
+  }
+
+  .ov-divider {
+    gap: 5px;
+  }
+
+  .ov-divider::before {
+    width: 8px;
+  }
+
+  .ov-divider-label {
+    font-size: 9px;
   }
 
   .ov-table-indices .col-name { width: 22%; }
