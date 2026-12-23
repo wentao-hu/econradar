@@ -54,8 +54,9 @@ const toastEl = document.getElementById('toast');
 const marketCountEl = document.getElementById('market-count');
 const industryCountEl = document.getElementById('industry-count');
 
-const APP_VERSION = '20261223g';
+const APP_VERSION = '20261223h';
 const VERSION_RELOAD_KEY = 'econradar-reloaded-ver';
+const RELOAD_PAGE_KEY = 'econradar-reload-page';
 const VERSION_CHECK_GAP_MS = 30 * 1000;
 const CACHE_KEY = 'econradar-web-latest-v1';
 const ORDER_PREFIX = 'econradar-web-card-order:';
@@ -148,17 +149,13 @@ document.querySelectorAll('[data-jump-page]').forEach((btn) => {
   btn.addEventListener('click', () => switchPage(btn.dataset.jumpPage, { historyMode: 'push' }));
 });
 
-// 若刚因发现新版本自动热重载回来，清理地址栏中的 ?_v 防缓存参数并留在原页面；
-// 普通首次打开固定进「概览」，建立初始历史栈基准以便手机边缘右滑 / 返回键回退
-const initialUrl = new URL(location.href);
-const reloadedForVersion = initialUrl.searchParams.has('_v');
-if (reloadedForVersion) {
-  initialUrl.searchParams.delete('_v');
-  history.replaceState(null, '', `${initialUrl.pathname}${initialUrl.search}${initialUrl.hash}`);
-}
-const initialHashPage = location.hash.replace('#', '');
-const bootPage = reloadedForVersion && pages[initialHashPage] ? initialHashPage : 'overview';
-switchPage(bootPage, { historyMode: 'replace' });
+// 若刚因发现新版本自动热重载回来，留在原页签；普通首次打开固定进「概览」，建立初始历史栈基准
+let reloadRestorePage = '';
+try {
+  reloadRestorePage = sessionStorage.getItem(RELOAD_PAGE_KEY) || '';
+  if (reloadRestorePage) sessionStorage.removeItem(RELOAD_PAGE_KEY);
+} catch (_) { /* 忽略隐私模式限制 */ }
+switchPage(pages[reloadRestorePage] ? reloadRestorePage : 'overview', { historyMode: 'replace' });
 
 window.addEventListener('popstate', (e) => {
   const st = e.state && typeof e.state === 'object' ? e.state : null;
@@ -2370,7 +2367,7 @@ let swRegistration = null;
 let swReloading = false;
 let lastVersionCheckAt = 0;
 
-/** 检测远端 version.json：一旦发现新发版，穿透 600s CDN/HTTP 缓存自动重载到最新前端代码 */
+/** 检测远端 version.json：一旦发现新发版，清空缓存并在原网址直接重载最新前端代码 */
 async function checkAppVersionUpdate({ force = false } = {}) {
   if (swReloading || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
   const now = Date.now();
@@ -2390,12 +2387,17 @@ async function checkAppVersionUpdate({ force = false } = {}) {
     try {
       if (sessionStorage.getItem(VERSION_RELOAD_KEY) === remoteVer) return;
       sessionStorage.setItem(VERSION_RELOAD_KEY, remoteVer);
+      sessionStorage.setItem(RELOAD_PAGE_KEY, currentPage);
     } catch (_) { /* 隐私模式禁用 sessionStorage 时继续重载 */ }
 
     swReloading = true;
-    const nextUrl = new URL(location.href);
-    nextUrl.searchParams.set('_v', remoteVer);
-    location.replace(nextUrl.toString());
+    if ('caches' in window) {
+      await caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .catch(() => {});
+    }
+    location.reload();
   } catch (_) { /* 离线或临时抖动时忽略，下次切回再检 */ }
 }
 
