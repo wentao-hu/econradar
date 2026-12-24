@@ -51,10 +51,8 @@ const statusDot = document.getElementById('status-dot');
 const refreshBtn = document.getElementById('refresh-btn');
 const refreshLabelEl = refreshBtn.querySelector('.refresh-label');
 const toastEl = document.getElementById('toast');
-const marketCountEl = document.getElementById('market-count');
-const industryCountEl = document.getElementById('industry-count');
 
-const APP_VERSION = '20261224a';
+const APP_VERSION = '20261224b';
 const VERSION_RELOAD_KEY = 'econradar-reloaded-ver';
 const RELOAD_PAGE_KEY = 'econradar-reload-page';
 const VERSION_CHECK_GAP_MS = 30 * 1000;
@@ -1452,26 +1450,6 @@ function updateMarketGroupBadges() {
   });
 }
 
-function updateMarketCount() {
-  if (!marketCountEl) return;
-  const allCards = Array.from(document.querySelectorAll('#page-market .card:not(.skeleton)'));
-  const total = allCards.length;
-  if (!total) {
-    marketCountEl.textContent = '';
-    return;
-  }
-  if (marketGroup === 'all') {
-    marketCountEl.textContent = `${total} 项`;
-    return;
-  }
-  const visible = allCards.filter((card) => {
-    if (card.hidden) return false;
-    const sec = card.closest('section.group');
-    return !sec || !sec.hidden;
-  }).length;
-  marketCountEl.textContent = `${visible} / ${total} 项`;
-}
-
 function setMarketGroup(group) {
   const next = group === 'all' || PAGE_GRIDS.market.includes(group) ? group : 'all';
   marketGroup = next;
@@ -1514,8 +1492,6 @@ function applyMarketView() {
       sec.hidden = !matchGroup || emptyAfterLoad;
     });
   }
-
-  updateMarketCount();
 }
 
 const IND_GROUP_BASE_LABELS = {
@@ -1912,12 +1888,6 @@ function renderStatus() {
   dataStatusEl.title = '打开或切回页面时将立即刷新最新数据';
 }
 
-function updateCounts() {
-  updateMarketCount();
-  const industry = document.querySelectorAll('#page-industry .card:not(.skeleton)').length;
-  industryCountEl.textContent = industry ? `${industry} 项` : '';
-}
-
 /* ---------- 概览总览页 ---------- */
 
 const OV_INDEX_LIST = [
@@ -2299,7 +2269,6 @@ function applyPayload(payload, { fromCache = false, fallbackOnly = false, persis
   renderOverview(payload);
   renderItems(items);
   renderFundFlow();
-  updateCounts();
   if (persist) {
     saveCache(payload);
     pullOrders();

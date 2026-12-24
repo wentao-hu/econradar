@@ -16,69 +16,61 @@
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
   <link rel="dns-prefetch" href="https://econradar-sync.pages.dev" />
   <link rel="preconnect" href="https://econradar-sync.pages.dev" crossorigin />
-  <link rel="stylesheet" href="style.css?v=20261224a" />
+  <link rel="stylesheet" href="style.css?v=20261224b" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <img src="icons/icon-192.png" alt="" width="36" height="36" />
-        </span>
-        <span class="brand-text">
-          <strong>EconRadar</strong>
-          <small>经济雷达</small>
-        </span>
-      </div>
+      <div class="topbar-inner">
+        <nav class="tabs" role="tablist" aria-label="页面切换">
+          <button class="tab active" data-page="overview" role="tab" aria-selected="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 14l4-4" />
+              <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+              <circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none" />
+            </svg>
+            <span>概览</span>
+          </button>
+          <button class="tab" data-page="market" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="3 17 9 11 13 15 21 7" />
+              <polyline points="15 7 21 7 21 13" />
+            </svg>
+            <span>指数</span>
+          </button>
+          <button class="tab" data-page="industry" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 3 2 8.5 12 14 22 8.5 12 3" />
+              <polyline points="2 13.5 12 19 22 13.5" />
+              <polyline points="2 18.5 12 23 22 18.5" />
+            </svg>
+            <span>行业</span>
+          </button>
+          <button class="tab" data-page="fundflow" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 8h13" />
+              <polyline points="13 4 17 8 13 12" />
+              <path d="M20 16H7" />
+              <polyline points="11 12 7 16 11 20" />
+            </svg>
+            <span>资金</span>
+          </button>
+        </nav>
 
-      <nav class="tabs" role="tablist" aria-label="页面切换">
-        <button class="tab active" data-page="overview" role="tab" aria-selected="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 14l4-4" />
-            <path d="M3.34 19a10 10 0 1 1 17.32 0" />
-            <circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none" />
-          </svg>
-          <span>概览</span>
-        </button>
-        <button class="tab" data-page="market" role="tab" aria-selected="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="3 17 9 11 13 15 21 7" />
-            <polyline points="15 7 21 7 21 13" />
-          </svg>
-          <span>指数</span>
-        </button>
-        <button class="tab" data-page="industry" role="tab" aria-selected="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="12 3 2 8.5 12 14 22 8.5 12 3" />
-            <polyline points="2 13.5 12 19 22 13.5" />
-            <polyline points="2 18.5 12 23 22 18.5" />
-          </svg>
-          <span>行业</span>
-        </button>
-        <button class="tab" data-page="fundflow" role="tab" aria-selected="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 8h13" />
-            <polyline points="13 4 17 8 13 12" />
-            <path d="M20 16H7" />
-            <polyline points="11 12 7 16 11 20" />
-          </svg>
-          <span>资金</span>
-        </button>
-      </nav>
-
-      <div class="topbar-actions">
-        <span class="data-status" id="data-status" title="打开或切回页面立即刷新，持续停留满 10 分钟后每 10 分钟自动刷新">
-          <span class="status-dot syncing" id="status-dot"></span>
-          <span class="status-text" id="update-time">刷新中…</span>
-          <span class="status-hint" id="status-hint">停留每 10 分钟刷新</span>
-        </span>
-        <button class="refresh-btn" id="refresh-btn" title="重新加载最新数据" aria-label="刷新数据">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20 11a8 8 0 1 0-2.3 6.3" />
-            <polyline points="20 4 20 11 13 11" />
-          </svg>
-          <span class="refresh-label">刷新</span>
-        </button>
+        <div class="topbar-actions">
+          <span class="data-status" id="data-status" title="打开或切回页面立即刷新，持续停留满 10 分钟后每 10 分钟自动刷新">
+            <span class="status-dot syncing" id="status-dot"></span>
+            <span class="status-text" id="update-time">刷新中…</span>
+            <span class="status-hint" id="status-hint">停留每 10 分钟刷新</span>
+          </span>
+          <button class="refresh-btn" id="refresh-btn" title="重新加载最新数据" aria-label="刷新数据">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 11a8 8 0 1 0-2.3 6.3" />
+              <polyline points="20 4 20 11 13 11" />
+            </svg>
+            <span class="refresh-label">刷新</span>
+          </button>
+        </div>
       </div>
       <div class="topbar-progress" id="topbar-progress" aria-hidden="true"></div>
     </header>
@@ -191,12 +183,7 @@
         </div>
       </section>
 
-      <section class="page" id="page-market" role="tabpanel" aria-label="指数详情" hidden>
-        <div class="page-head page-head-compact">
-          <h1>指数详情</h1>
-          <span class="page-badge" id="market-count"></span>
-        </div>
-
+      <section class="page" id="page-market" role="tabpanel" aria-label="指数" hidden>
         <div class="market-toolbar" aria-label="指数子板块筛选与排序">
           <div class="market-groups" id="market-group-ctrl" role="group" aria-label="指数子板块筛选">
             <button type="button" class="market-group-pill active" data-mgroup="all" aria-pressed="true" title="查看全部指数板块"><span class="market-group-name">全部</span></button>
@@ -235,17 +222,13 @@
             <div id="grid-usmacro" class="grid"></div>
           </section>
         </div>
+
+        <footer class="page-footnote">
+          本页展示国内指数、全球指数、债券市场、大宗商品与美国宏观指标。数据来源：指数与商品取自新浪财经，中美国债收益率取自东方财富数据中心（中国债券信息网 / 美联储官方收盘曲线），美国宏观取自东方财富数据中心与美国经济分析局（BEA）。
+        </footer>
       </section>
 
-      <section class="page" id="page-industry" role="tabpanel" aria-label="行业概览" hidden>
-        <div class="page-head">
-          <div>
-            <h1>行业概览</h1>
-            <p>38 个中证官方行业/主题（今日 / 1周 / 1月走势）与美国行业</p>
-          </div>
-          <span class="page-badge" id="industry-count"></span>
-        </div>
-
+      <section class="page" id="page-industry" role="tabpanel" aria-label="行业" hidden>
         <div class="ind-toolbar" aria-label="行业筛选与排序">
           <div class="ind-toolbar-row">
             <div class="ind-seg" id="ind-period-ctrl" role="group" aria-label="涨跌周期">
@@ -279,30 +262,29 @@
           <h2 class="section-title">美国行业</h2>
           <div id="grid-us-industry" class="grid"></div>
         </section>
+
+        <footer class="page-footnote">
+          本页展示 38 个中证官方行业/主题（今日 / 1周 / 1月走势）与美国行业（费城半导体）。数据来源：中证行业取自中证指数官网每日收盘行情，费城半导体取自新浪财经。
+        </footer>
       </section>
 
-      <section class="page" id="page-fundflow" role="tabpanel" aria-label="资金流向" hidden>
-        <div class="page-head">
-          <div>
-            <h1>资金流向</h1>
-            <p>行业板块主力净流入 / 净流出 TOP10</p>
-          </div>
-          <a class="text-link" id="fundflow-title" href="https://data.eastmoney.com/bkzj/hy.html" target="_blank" rel="noopener noreferrer" title="在东方财富打开板块资金流向页核对数据">
-            核对数据
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M7 17 17 7" />
-              <polyline points="9 7 17 7 17 15" />
-            </svg>
-          </a>
-        </div>
-
+      <section class="page" id="page-fundflow" role="tabpanel" aria-label="资金" hidden>
         <div class="ff-toolbar">
           <div class="ff-range" role="radiogroup" aria-label="排行周期">
             <label class="ff-range-item"><input type="radio" name="ff-range" value="today" checked /><span>今日排行</span></label>
             <label class="ff-range-item"><input type="radio" name="ff-range" value="5d" /><span>5日排行</span></label>
             <label class="ff-range-item"><input type="radio" name="ff-range" value="10d" /><span>10日排行</span></label>
           </div>
-          <span class="ff-stamp" id="ff-stamp"></span>
+          <div class="ff-toolbar-right">
+            <span class="ff-stamp" id="ff-stamp"></span>
+            <a class="text-link" id="fundflow-title" href="https://data.eastmoney.com/bkzj/hy.html" target="_blank" rel="noopener noreferrer" title="在东方财富打开板块资金流向页核对数据">
+              核对数据
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 17 17 7" />
+                <polyline points="9 7 17 7 17 15" />
+              </svg>
+            </a>
+          </div>
         </div>
 
         <div class="ff-grid">
@@ -321,6 +303,10 @@
             <div id="ff-outflow" class="ff-chart"><div class="ff-empty">加载中…</div></div>
           </section>
         </div>
+
+        <footer class="page-footnote">
+          本页展示行业板块主力净流入 / 净流出 TOP10（今日 / 5日 / 10日排行）。数据来源：东方财富数据中心「板块资金流向 · 行业板块」。
+        </footer>
       </section>
     </main>
 
@@ -363,6 +349,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js?v=20261224a"></script>
+  <script src="app.js?v=20261224b"></script>
 </body>
 </html>

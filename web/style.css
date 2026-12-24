@@ -98,71 +98,31 @@ svg {
   position: sticky;
   top: 0;
   z-index: 50;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 13px 32px;
   background: var(--topbar-bg);
   -webkit-backdrop-filter: blur(18px) saturate(1.5);
   backdrop-filter: blur(18px) saturate(1.5);
   border-bottom: 1px solid var(--border);
 }
 
-.brand {
+/* 与下方 .content 同构（max-width + 左右 padding 一致），任意屏幕下左右边缘严格对齐 */
+.topbar-inner {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 10px 32px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex: none;
-  min-width: 0;
+  justify-content: space-between;
+  gap: 16px;
 }
 
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
-  overflow: hidden;
-  background: #fff;
-  box-shadow: 0 4px 10px -5px rgba(15, 23, 42, 0.4);
-  flex: none;
-}
-
-.brand-mark img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-}
-
-.brand-text strong {
-  font-size: 15.5px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-}
-
-.brand-text small {
-  font-size: 10.5px;
-  color: var(--text-dim);
-  letter-spacing: 1.5px;
-}
-
-/* 桌面端居中分段式 Tab */
+/* 桌面端左侧分段式 Tab */
 .tabs {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   gap: 3px;
   padding: 4px;
   border-radius: 12px;
   background: rgba(148, 163, 184, 0.14);
+  flex: none;
 }
 
 .tab {
@@ -197,7 +157,7 @@ svg {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   margin-left: auto;
   flex: none;
 }
@@ -389,42 +349,13 @@ svg {
   to { opacity: 1; transform: none; }
 }
 
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-.page-head-compact {
-  align-items: center;
-  margin-bottom: 14px;
-}
-
-.page-head h1 {
-  font-size: 23px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
-  line-height: 1.2;
-}
-
-.page-head p {
-  margin-top: 5px;
-  font-size: 12.5px;
+.page-footnote {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.65;
   color: var(--text-dim);
-}
-
-.page-badge {
-  flex: none;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--text-dim);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .group {
@@ -1609,9 +1540,17 @@ svg {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   margin-bottom: 16px;
   flex-wrap: wrap;
+}
+
+.ff-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  flex: none;
 }
 
 .ff-range {
@@ -1816,7 +1755,7 @@ svg {
     --content-pad: 20px 24px 52px;
   }
 
-  .topbar { padding: 12px 24px; }
+  .topbar-inner { padding: 10px 24px; }
   .status-hint { display: none; }
 
   .ov-top,
@@ -1828,15 +1767,21 @@ svg {
 
 /* ---------- 响应式：窄屏与平板竖屏 ---------- */
 
-/* 900px 以下顶部撑不下「品牌 + 居中 Tab + 状态」，改用底部导航 */
+/* 900px 以下改用底部导航，顶栏精简为状态与刷新条 */
 @media (max-width: 900px) {
-  :root { --content-pad: 20px 24px 84px; }
+  :root { --content-pad: 18px 24px 84px; }
 
   .tabs { display: none; }
 
   /* 顶部栏属于正文，随页面自然滚走；保留 relative 供底边刷新进度条定位 */
   .topbar {
     position: relative;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
   }
 
   .bottom-nav {
@@ -1908,32 +1853,38 @@ svg {
     --content-pad: 12px 14px 84px;
   }
 
-  .topbar {
-    gap: 8px;
-    padding: 6px 12px;
+  .topbar-inner {
+    padding: 6px 14px;
     padding-top: calc(6px + env(safe-area-inset-top));
   }
 
-  .brand-mark {
-    width: 28px;
-    height: 28px;
-    border-radius: 9px;
+  body[data-page="overview"] .topbar-inner {
+    padding-left: 10px;
+    padding-right: 10px;
   }
-
-  .brand-text strong { font-size: 14px; }
-  .brand-text small { display: none; }
 
   .tabs { display: none; }
 
-  .topbar-actions { gap: 7px; min-width: 0; }
+  .topbar-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
 
   .data-status {
-    font-size: 11px;
-    gap: 5px;
-    padding: 3px 7px;
-    border-radius: 7px;
-    max-width: 56vw;
+    font-size: 11.5px;
+    gap: 6px;
+    padding: 3px 2px;
+    border-radius: 8px;
+    max-width: calc(100% - 76px);
     overflow: hidden;
+  }
+  .data-status.is-syncing,
+  .data-status.is-warn,
+  .data-status.is-error {
+    padding: 3px 8px;
   }
   .data-status .status-text {
     overflow: hidden;
@@ -1942,35 +1893,15 @@ svg {
   .status-hint { display: none; }
 
   .refresh-btn {
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    justify-content: center;
-    border-radius: 9px;
+    height: 28px;
+    padding: 0 10px;
+    gap: 5px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    box-shadow: var(--shadow-sm);
   }
 
-  .refresh-btn svg { width: 14px; height: 14px; }
-  .refresh-label { display: none; }
-
-  /* 行业页标题与底部 Tab 重复，手机端直接省略，把高度让给三行工具条与卡片 */
-  #page-industry .page-head {
-    display: none;
-  }
-
-  /* 指数页保留紧凑单行标题（指数详情 + 项数），紧接 3×2 可拖拽子板块标签 */
-  #page-market .page-head {
-    margin-bottom: 10px;
-    align-items: center;
-  }
-
-  #page-market .page-head h1 {
-    font-size: 17px;
-  }
-
-  #page-market .page-badge {
-    padding: 3px 9px;
-    font-size: 11px;
-  }
+  .refresh-btn svg { width: 13px; height: 13px; }
 
   /* 手机端指数标签：3×2 两行均分平铺，拇指一键直选、长按拖拽排序 */
   .market-toolbar {
@@ -2004,14 +1935,12 @@ svg {
     box-shadow: 0 4px 12px -5px rgba(37, 99, 235, 0.5);
   }
 
-  /* 资金流向页保留紧凑标题（右侧有核对数据入口） */
-  #page-fundflow .page-head {
-    margin-bottom: 10px;
-    align-items: center;
+  .page-footnote {
+    margin-top: 14px;
+    padding-top: 10px;
+    font-size: 11px;
+    line-height: 1.55;
   }
-
-  #page-fundflow .page-head h1 { font-size: 18px; }
-  #page-fundflow .page-head p { display: none; }
 
   .group { margin-bottom: 16px; }
   .section-title { font-size: 12px; margin-bottom: 8px; }
@@ -2189,10 +2118,13 @@ svg {
   .ff-value { width: 60px; font-size: 11.5px; }
   .ff-track { height: 11px; }
 
-  .ff-toolbar { margin-bottom: 12px; gap: 8px; }
+  .ff-toolbar { margin-bottom: 12px; gap: 8px; flex-wrap: nowrap; }
+  .ff-toolbar-right { gap: 6px; }
   .ff-range { padding: 3px; border-radius: 10px; }
   .ff-range-item span { padding: 5px 10px; font-size: 11.5px; }
-  .ff-stamp { font-size: 10.5px; }
+  .ff-stamp { display: none; }
+  .text-link { padding: 5px 9px; font-size: 11.5px; border-radius: 9px; box-shadow: var(--shadow-sm); }
+  .text-link svg { width: 12px; height: 12px; }
 
   /* 概览页手机端：严控像素预算，一屏全览核心指数 + 债券 + 行业 TOP3 + 资金 TOP3 */
   body[data-page="overview"] .content {
@@ -2388,6 +2320,8 @@ svg {
 @media (max-width: 359px) {
   :root { --grid-cols: 2; --title-size: 12.5px; --pill-size: 14px; }
   .ff-name { width: 70px; }
+  .ff-range-item span { padding: 4.5px 8px; font-size: 11px; }
+  .text-link { padding: 4.5px 7.5px; font-size: 11px; gap: 3px; }
   .ov-table-indices .col-price { display: none; }
   .ov-table-indices .col-name { width: 30%; }
   .market-groups { gap: 5px; }
