@@ -397,6 +397,11 @@ svg {
   margin-bottom: 20px;
 }
 
+.page-head-compact {
+  align-items: center;
+  margin-bottom: 14px;
+}
+
 .page-head h1 {
   font-size: 23px;
   font-weight: 700;
@@ -502,6 +507,154 @@ svg {
   letter-spacing: 0;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 指数页子板块筛选与拖拽排序标签 ---------- */
+
+.market-toolbar {
+  margin-bottom: 18px;
+}
+
+.market-groups {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.market-group-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition: color 0.16s, border-color 0.16s, background 0.16s, box-shadow 0.16s, transform 0.16s;
+}
+
+.market-group-pill.is-draggable {
+  padding-left: 11px;
+  cursor: grab;
+}
+
+.market-group-pill .pill-grip {
+  width: 7px;
+  height: 11px;
+  flex: none;
+  color: currentColor;
+  opacity: 0.3;
+  transition: opacity 0.16s;
+}
+
+.market-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.market-group-num {
+  flex: none;
+  font-size: 0.86em;
+  font-weight: 600;
+  color: var(--text-dim);
+  transition: color 0.16s, opacity 0.16s;
+}
+
+@media (hover: hover) {
+  .market-group-pill:hover {
+    color: var(--accent);
+    border-color: rgba(37, 99, 235, 0.3);
+    box-shadow: 0 6px 16px -10px rgba(37, 99, 235, 0.38);
+    transform: translateY(-1px);
+  }
+
+  .market-group-pill:hover .pill-grip {
+    opacity: 0.72;
+  }
+
+  .market-group-pill:hover .market-group-num {
+    color: var(--accent);
+    opacity: 0.78;
+  }
+}
+
+.market-group-pill:active {
+  transform: scale(0.97);
+}
+
+.market-group-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.market-group-pill.active {
+  color: #ffffff;
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 6px 16px -8px rgba(37, 99, 235, 0.55);
+}
+
+@media (hover: hover) {
+  .market-group-pill.active:hover {
+    color: #ffffff;
+    border-color: var(--accent);
+    background: #1d4ed8;
+    box-shadow: 0 8px 18px -8px rgba(37, 99, 235, 0.62);
+  }
+
+  .market-group-pill.active:hover .market-group-num {
+    color: #ffffff;
+    opacity: 0.92;
+  }
+}
+
+.market-group-pill.active .pill-grip {
+  opacity: 0.68;
+}
+
+.market-group-pill.active .market-group-num {
+  color: #ffffff;
+  opacity: 0.86;
+}
+
+.market-group-pill.sortable-ghost {
+  opacity: 0.36;
+  border-style: dashed;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+  transform: none;
+}
+
+.market-group-pill.sortable-chosen {
+  box-shadow: var(--shadow-md);
+}
+
+.market-group-pill.sortable-drag {
+  z-index: 200;
+  opacity: 0.96;
+  transform: scale(1.04);
+  box-shadow: 0 14px 28px -12px rgba(15, 23, 42, 0.38);
+  cursor: grabbing;
+  pointer-events: none;
+  transition: none;
 }
 
 /* ---------- 行业页工具条（周期 + 排序 + 横向滚动分组） ---------- */
@@ -1799,10 +1952,56 @@ svg {
   .refresh-btn svg { width: 14px; height: 14px; }
   .refresh-label { display: none; }
 
-  /* 市场 / 行业页的标题与底部 Tab 重复，手机端直接省略，把高度让给卡片 */
-  #page-market .page-head,
+  /* 行业页标题与底部 Tab 重复，手机端直接省略，把高度让给三行工具条与卡片 */
   #page-industry .page-head {
     display: none;
+  }
+
+  /* 指数页保留紧凑单行标题（指数详情 + 项数），紧接 3×2 可拖拽子板块标签 */
+  #page-market .page-head {
+    margin-bottom: 10px;
+    align-items: center;
+  }
+
+  #page-market .page-head h1 {
+    font-size: 17px;
+  }
+
+  #page-market .page-badge {
+    padding: 3px 9px;
+    font-size: 11px;
+  }
+
+  /* 手机端指数标签：3×2 两行均分平铺，拇指一键直选、长按拖拽排序 */
+  .market-toolbar {
+    margin-bottom: 12px;
+  }
+
+  .market-groups {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .market-group-pill,
+  .market-group-pill.is-draggable {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 5px;
+    gap: 3.5px;
+    font-size: 12px;
+    border-radius: 11px;
+  }
+
+  .market-group-pill .pill-grip {
+    width: 6px;
+    height: 10px;
+    opacity: 0.34;
+  }
+
+  .market-group-pill.active {
+    box-shadow: 0 4px 12px -5px rgba(37, 99, 235, 0.5);
   }
 
   /* 资金流向页保留紧凑标题（右侧有核对数据入口） */
@@ -2141,6 +2340,19 @@ svg {
 }
 
 @media (max-width: 390px) {
+  .market-groups {
+    gap: 6px;
+  }
+
+  .market-group-pill,
+  .market-group-pill.is-draggable {
+    min-height: 34px;
+    padding: 5.5px 4px;
+    gap: 3px;
+    font-size: 11.5px;
+    border-radius: 10px;
+  }
+
   .ind-groups {
     gap: 5px;
   }
@@ -2178,6 +2390,10 @@ svg {
   .ff-name { width: 70px; }
   .ov-table-indices .col-price { display: none; }
   .ov-table-indices .col-name { width: 30%; }
+  .market-groups { gap: 5px; }
+  .market-group-pill,
+  .market-group-pill.is-draggable { min-height: 32px; font-size: 10.5px; padding: 5px 3px; gap: 2px; }
+  .market-group-pill .pill-grip { width: 5px; height: 9px; }
   .ind-group-pill { font-size: 10px; padding: 4.5px 2px; gap: 2px; }
   .card-spark { width: 52px; height: 18px; }
   .card-ind-sub-row { font-size: 9px; gap: 2px; }

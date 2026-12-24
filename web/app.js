@@ -54,7 +54,7 @@ const toastEl = document.getElementById('toast');
 const marketCountEl = document.getElementById('market-count');
 const industryCountEl = document.getElementById('industry-count');
 
-const APP_VERSION = '20261223h';
+const APP_VERSION = '20261224a';
 const VERSION_RELOAD_KEY = 'econradar-reloaded-ver';
 const RELOAD_PAGE_KEY = 'econradar-reload-page';
 const VERSION_CHECK_GAP_MS = 30 * 1000;
@@ -89,6 +89,7 @@ let activeFetchStartedAt = 0;
 let indPeriod = '1d';
 let indSort = 'custom';
 let indGroup = 'all';
+let marketGroup = 'all';
 let ovIndPeriod = '1d';
 let ovFfRange = 'today';
 let cnIndexSortable = null;
@@ -146,7 +147,10 @@ for (const btn of tabButtons) {
 }
 
 document.querySelectorAll('[data-jump-page]').forEach((btn) => {
-  btn.addEventListener('click', () => switchPage(btn.dataset.jumpPage, { historyMode: 'push' }));
+  btn.addEventListener('click', () => {
+    if (btn.dataset.jumpMgroup) setMarketGroup(btn.dataset.jumpMgroup);
+    switchPage(btn.dataset.jumpPage, { historyMode: 'push' });
+  });
 });
 
 // 若刚因发现新版本自动热重载回来，留在原页签；普通首次打开固定进「概览」，建立初始历史栈基准
@@ -404,6 +408,77 @@ function applySavedOrder(grid) {
 let syncTimer = null;
 
 const IND_GROUP_ORDER_ID = 'ind-group-ctrl';
+const MARKET_GROUP_ORDER_ID = 'market-group-ctrl';
+
+function getMarketGroupOrder() {
+  const ctrl = document.getElementById(MARKET_GROUP_ORDER_ID);
+  if (!ctrl) return [];
+  return Array.from(ctrl.querySelectorAll('.market-group-pill:not([data-mgroup="all"])'))
+    .map((btn) => btn.dataset.mgroup)
+    .filter(Boolean);
+}
+
+/** 同步下方子板块 DOM 排列，使「全部」视图下的板块顺序与标签顺序一致 */
+function syncMarketSectionsOrder() {
+  const container = document.getElementById('market-sections');
+  if (!container) return;
+  const order = getMarketGroupOrder();
+  if (!order.length) return;
+  const byKey = new Map(
+    Array.from(container.querySelectorAll(':scope > section.group[data-mgroup]')).map((sec) => [
+      sec.dataset.mgroup,
+      sec,
+    ])
+  );
+  for (const key of order) {
+    const sec = byKey.get(key);
+    if (sec) container.appendChild(sec);
+  }
+  for (const [key, sec] of byKey.entries()) {
+    if (!order.includes(key)) container.appendChild(sec);
+  }
+}
+
+function saveMarketGroupOrder() {
+  try {
+    const order = getMarketGroupOrder();
+    if (!order.length) return;
+    localStorage.setItem(`${ORDER_PREFIX}${MARKET_GROUP_ORDER_ID}`, JSON.stringify(order));
+    syncMarketSectionsOrder();
+    queueSync();
+  } catch (_) { /* 忽略持久化失败 */ }
+}
+
+function applyMarketGroupOrder() {
+  const ctrl = document.getElementById(MARKET_GROUP_ORDER_ID);
+  if (!ctrl) return;
+  let saved = [];
+  try {
+    saved = JSON.parse(localStorage.getItem(`${ORDER_PREFIX}${MARKET_GROUP_ORDER_ID}`) || '[]');
+  } catch (_) {
+    saved = [];
+  }
+  if (Array.isArray(saved) && saved.length) {
+    const allBtn = ctrl.querySelector('.market-group-pill[data-mgroup="all"]');
+    if (allBtn && ctrl.firstElementChild !== allBtn) {
+      ctrl.insertBefore(allBtn, ctrl.firstElementChild);
+    }
+    const byKey = new Map(
+      Array.from(ctrl.querySelectorAll('.market-group-pill:not([data-mgroup="all"])')).map((btn) => [
+        btn.dataset.mgroup,
+        btn,
+      ])
+    );
+    for (const key of saved) {
+      const btn = byKey.get(key);
+      if (btn) ctrl.appendChild(btn);
+    }
+    for (const [key, btn] of byKey.entries()) {
+      if (!saved.includes(key)) ctrl.appendChild(btn);
+    }
+  }
+  syncMarketSectionsOrder();
+}
 
 function getIndustryGroupOrder() {
   const ctrl = document.getElementById(IND_GROUP_ORDER_ID);
@@ -475,6 +550,8 @@ function collectOrders() {
   }
   const groupOrder = getIndustryGroupOrder();
   if (groupOrder.length) orders[IND_GROUP_ORDER_ID] = groupOrder;
+  const marketGroupOrder = getMarketGroupOrder();
+  if (marketGroupOrder.length) orders[MARKET_GROUP_ORDER_ID] = marketGroupOrder;
   return orders;
 }
 
@@ -527,7 +604,9 @@ async function pullOrders() {
     localStorage.setItem(SYNC_TIME_KEY, String(remote.updatedAt));
     for (const grid of Object.values(grids)) applySavedOrder(grid);
     applyIndustryGroupOrder();
+    applyMarketGroupOrder();
     applyPins();
+    applyMarketView();
     applyIndustryView();
     updateMoveFirstButtons();
     refitAllTitles();
@@ -587,7 +666,7 @@ function updatePinButton(card) {
 function updatePinnedSections() {
   for (const [page, grid] of Object.entries(pinnedGrids)) {
     if (!grid || !pinnedSections[page]) continue;
-    const count = grid.querySelectorAll('.card:not(.skeleton)').length;
+    const count = grid.querySelectorAll('.card:not(.skeleton):not([hidden])').length;
     pinnedSections[page].hidden = count === 0;
     const badge = pinnedSections[page].querySelector('.pinned-count');
     if (badge) badge.textContent = count ? `${count} 项` : '';
@@ -634,6 +713,7 @@ function togglePin(card) {
 
   updatePinButton(card);
   updatePinnedSections();
+  if (page === 'market') applyMarketView();
   if (home === grids.cnIndex) applyIndustryView();
   savePinned();
   refitAllTitles();
@@ -1330,8 +1410,112 @@ function renderItems(items) {
     if (card) updateCard(card, item);
   }
   if (items.some((it) => it.group === 'usmacro')) reorderUsMacroGrid();
+  updateMarketGroupBadges();
+  applyMarketView();
   updateIndustryGroupBadges();
   applyIndustryView();
+}
+
+const MARKET_GROUP_BASE_LABELS = {
+  all: '全部',
+  cn: '国内指数',
+  global: '全球指数',
+  bond: '债券市场',
+  commodity: '大宗商品',
+  usmacro: '美国宏观',
+};
+
+const PILL_GRIP_SVG =
+  '<svg class="pill-grip" viewBox="0 0 8 12" fill="currentColor" aria-hidden="true">' +
+  '<circle cx="2" cy="2" r="1.15"/><circle cx="6" cy="2" r="1.15"/>' +
+  '<circle cx="2" cy="6" r="1.15"/><circle cx="6" cy="6" r="1.15"/>' +
+  '<circle cx="2" cy="10" r="1.15"/><circle cx="6" cy="10" r="1.15"/>' +
+  '</svg>';
+
+function updateMarketGroupBadges() {
+  const ctrl = document.getElementById(MARKET_GROUP_ORDER_ID);
+  if (!ctrl || !state.data) return;
+  const marketKeys = new Set(PAGE_GRIDS.market);
+  const marketItems = collectItems(state.data).filter((it) => marketKeys.has(it.group));
+  const counts = { all: marketItems.length };
+  for (const it of marketItems) {
+    counts[it.group] = (counts[it.group] || 0) + 1;
+  }
+  ctrl.querySelectorAll('.market-group-pill').forEach((btn) => {
+    const key = btn.dataset.mgroup;
+    const base = MARKET_GROUP_BASE_LABELS[key] || key;
+    const n = counts[key] || 0;
+    const gripHtml = key === 'all' ? '' : PILL_GRIP_SVG;
+    btn.innerHTML = n
+      ? `${gripHtml}<span class="market-group-name">${base}</span><span class="market-group-num">${n}</span>`
+      : `${gripHtml}<span class="market-group-name">${base}</span>`;
+  });
+}
+
+function updateMarketCount() {
+  if (!marketCountEl) return;
+  const allCards = Array.from(document.querySelectorAll('#page-market .card:not(.skeleton)'));
+  const total = allCards.length;
+  if (!total) {
+    marketCountEl.textContent = '';
+    return;
+  }
+  if (marketGroup === 'all') {
+    marketCountEl.textContent = `${total} 项`;
+    return;
+  }
+  const visible = allCards.filter((card) => {
+    if (card.hidden) return false;
+    const sec = card.closest('section.group');
+    return !sec || !sec.hidden;
+  }).length;
+  marketCountEl.textContent = `${visible} / ${total} 项`;
+}
+
+function setMarketGroup(group) {
+  const next = group === 'all' || PAGE_GRIDS.market.includes(group) ? group : 'all';
+  marketGroup = next;
+  const ctrl = document.getElementById(MARKET_GROUP_ORDER_ID);
+  if (ctrl) {
+    ctrl.querySelectorAll('.market-group-pill').forEach((btn) => {
+      const active = btn.dataset.mgroup === next;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+  applyMarketView();
+  refitAllTitles();
+  refitAllPills();
+}
+
+function applyMarketView() {
+  // 1. 置顶区：单板块视图下仅展示属于当前子板块的已置顶卡片，无则自动隐藏
+  const pinnedGrid = pinnedGrids.market;
+  if (pinnedGrid) {
+    pinnedGrid.querySelectorAll('.card:not(.skeleton)').forEach((card) => {
+      card.hidden = marketGroup !== 'all' && card._homeGrid !== grids[marketGroup];
+    });
+  }
+  updatePinnedSections();
+
+  // 2. 子板块显隐与数量角标（全部卡片均已置顶离开本网格时，避免留空标题）
+  const container = document.getElementById('market-sections');
+  if (container) {
+    const hasLoadedData = Boolean(state.data);
+    container.querySelectorAll(':scope > section.group[data-mgroup]').forEach((sec) => {
+      const key = sec.dataset.mgroup;
+      const grid = grids[key];
+      const realCount = grid ? grid.querySelectorAll('.card:not(.skeleton)').length : 0;
+      const countEl = sec.querySelector(`[data-mgroup-count="${key}"]`);
+      if (countEl) countEl.textContent = realCount ? `${realCount} 项` : '';
+
+      const matchGroup = marketGroup === 'all' || key === marketGroup;
+      const emptyAfterLoad = hasLoadedData && realCount === 0;
+      sec.hidden = !matchGroup || emptyAfterLoad;
+    });
+  }
+
+  updateMarketCount();
 }
 
 const IND_GROUP_BASE_LABELS = {
@@ -1729,9 +1913,8 @@ function renderStatus() {
 }
 
 function updateCounts() {
-  const market = document.querySelectorAll('#page-market .card:not(.skeleton)').length;
+  updateMarketCount();
   const industry = document.querySelectorAll('#page-industry .card:not(.skeleton)').length;
-  marketCountEl.textContent = market ? `${market} 项` : '';
   industryCountEl.textContent = industry ? `${industry} 项` : '';
 }
 
@@ -2435,6 +2618,9 @@ function handleBecameVisible() {
 
 /* ---------- 启动 ---------- */
 
+applyMarketGroupOrder();
+applyIndustryGroupOrder();
+
 showSkeletons();
 
 const cached = loadCache();
@@ -2487,6 +2673,7 @@ window.addEventListener('online', () => {
 
 for (const grid of Object.values(grids)) setupGridDnd(grid);
 for (const grid of Object.values(pinnedGrids)) setupPinnedDnd(grid);
+applyMarketView();
 applyIndustryView();
 
 // 概览页「行业表现」三档周期切换（今日 / 1周 / 1月）
@@ -2544,6 +2731,55 @@ if (indSortCtrl) {
   });
 }
 
+let marketGroupDragEndedAt = 0;
+let marketGroupDragStarted = false;
+
+function setupMarketGroupDnd() {
+  const ctrl = document.getElementById(MARKET_GROUP_ORDER_ID);
+  if (!window.Sortable || !ctrl) return;
+  window.Sortable.create(ctrl, {
+    animation: 180,
+    draggable: '.market-group-pill:not([data-mgroup="all"])',
+    delay: 240,
+    delayOnTouchOnly: true,
+    touchStartThreshold: 5,
+    forceFallback: true,
+    fallbackTolerance: 4,
+    fallbackOnBody: true,
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    dragClass: 'sortable-drag',
+    onMove: (evt) => !evt.related || evt.related.dataset.mgroup !== 'all',
+    onStart: () => {
+      isDragging = true;
+      marketGroupDragStarted = true;
+      closeContextMenu();
+    },
+    onEnd: () => {
+      isDragging = false;
+      if (marketGroupDragStarted) {
+        marketGroupDragEndedAt = Date.now();
+        marketGroupDragStarted = false;
+      }
+      saveMarketGroupOrder();
+      refitAllTitles();
+      refitAllPills();
+    },
+  });
+}
+
+setupMarketGroupDnd();
+
+const marketGroupCtrl = document.getElementById(MARKET_GROUP_ORDER_ID);
+if (marketGroupCtrl) {
+  marketGroupCtrl.addEventListener('click', (e) => {
+    if (Date.now() - marketGroupDragEndedAt < 180) return;
+    const btn = e.target.closest('[data-mgroup]');
+    if (!btn) return;
+    setMarketGroup(btn.dataset.mgroup);
+  });
+}
+
 let groupDragEndedAt = 0;
 
 function setupIndustryGroupDnd() {
@@ -2574,7 +2810,6 @@ function setupIndustryGroupDnd() {
   });
 }
 
-applyIndustryGroupOrder();
 setupIndustryGroupDnd();
 
 const indGroupCtrl = document.getElementById(IND_GROUP_ORDER_ID);

@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
   <link rel="dns-prefetch" href="https://econradar-sync.pages.dev" />
   <link rel="preconnect" href="https://econradar-sync.pages.dev" crossorigin />
-  <link rel="stylesheet" href="style.css?v=20261223h" />
+  <link rel="stylesheet" href="style.css?v=20261224a" />
 </head>
 <body>
   <div class="app-shell">
@@ -45,7 +45,7 @@
             <polyline points="3 17 9 11 13 15 21 7" />
             <polyline points="15 7 21 7 21 13" />
           </svg>
-          <span>市场</span>
+          <span>指数</span>
         </button>
         <button class="tab" data-page="industry" role="tab" aria-selected="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -92,7 +92,7 @@
                 <div class="ov-head-left">
                   <h2>核心指数</h2>
                 </div>
-                <button class="ov-more" type="button" data-jump-page="market">市场 ›</button>
+                <button class="ov-more" type="button" data-jump-page="market" data-jump-mgroup="all">指数 ›</button>
               </div>
               <table class="ov-table ov-table-indices" aria-label="核心指数涨跌幅">
                 <thead>
@@ -115,7 +115,7 @@
                 <div class="ov-head-left">
                   <h2>债券市场</h2>
                 </div>
-                <button class="ov-more" type="button" data-jump-page="market">市场 ›</button>
+                <button class="ov-more" type="button" data-jump-page="market" data-jump-mgroup="bond">指数 ›</button>
               </div>
               <table class="ov-table ov-table-bonds" aria-label="中美国债收益率">
                 <thead>
@@ -191,13 +191,21 @@
         </div>
       </section>
 
-      <section class="page" id="page-market" role="tabpanel" aria-label="市场概览" hidden>
-        <div class="page-head">
-          <div>
-            <h1>市场概览</h1>
-            <p>国内指数、全球市场、债券市场、大宗商品与美国宏观</p>
-          </div>
+      <section class="page" id="page-market" role="tabpanel" aria-label="指数详情" hidden>
+        <div class="page-head page-head-compact">
+          <h1>指数详情</h1>
           <span class="page-badge" id="market-count"></span>
+        </div>
+
+        <div class="market-toolbar" aria-label="指数子板块筛选与排序">
+          <div class="market-groups" id="market-group-ctrl" role="group" aria-label="指数子板块筛选">
+            <button type="button" class="market-group-pill active" data-mgroup="all" aria-pressed="true" title="查看全部指数板块"><span class="market-group-name">全部</span></button>
+            <button type="button" class="market-group-pill is-draggable" data-mgroup="cn" aria-pressed="false" title="点击筛选，按住可拖动排序"><svg class="pill-grip" viewBox="0 0 8 12" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.15"/><circle cx="6" cy="2" r="1.15"/><circle cx="2" cy="6" r="1.15"/><circle cx="6" cy="6" r="1.15"/><circle cx="2" cy="10" r="1.15"/><circle cx="6" cy="10" r="1.15"/></svg><span class="market-group-name">国内指数</span></button>
+            <button type="button" class="market-group-pill is-draggable" data-mgroup="global" aria-pressed="false" title="点击筛选，按住可拖动排序"><svg class="pill-grip" viewBox="0 0 8 12" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.15"/><circle cx="6" cy="2" r="1.15"/><circle cx="2" cy="6" r="1.15"/><circle cx="6" cy="6" r="1.15"/><circle cx="2" cy="10" r="1.15"/><circle cx="6" cy="10" r="1.15"/></svg><span class="market-group-name">全球指数</span></button>
+            <button type="button" class="market-group-pill is-draggable" data-mgroup="bond" aria-pressed="false" title="点击筛选，按住可拖动排序"><svg class="pill-grip" viewBox="0 0 8 12" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.15"/><circle cx="6" cy="2" r="1.15"/><circle cx="2" cy="6" r="1.15"/><circle cx="6" cy="6" r="1.15"/><circle cx="2" cy="10" r="1.15"/><circle cx="6" cy="10" r="1.15"/></svg><span class="market-group-name">债券市场</span></button>
+            <button type="button" class="market-group-pill is-draggable" data-mgroup="commodity" aria-pressed="false" title="点击筛选，按住可拖动排序"><svg class="pill-grip" viewBox="0 0 8 12" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.15"/><circle cx="6" cy="2" r="1.15"/><circle cx="2" cy="6" r="1.15"/><circle cx="6" cy="6" r="1.15"/><circle cx="2" cy="10" r="1.15"/><circle cx="6" cy="10" r="1.15"/></svg><span class="market-group-name">大宗商品</span></button>
+            <button type="button" class="market-group-pill is-draggable" data-mgroup="usmacro" aria-pressed="false" title="点击筛选，按住可拖动排序"><svg class="pill-grip" viewBox="0 0 8 12" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.15"/><circle cx="6" cy="2" r="1.15"/><circle cx="2" cy="6" r="1.15"/><circle cx="6" cy="6" r="1.15"/><circle cx="2" cy="10" r="1.15"/><circle cx="6" cy="10" r="1.15"/></svg><span class="market-group-name">美国宏观</span></button>
+          </div>
         </div>
 
         <section class="group pinned-group" id="pinned-market" hidden>
@@ -205,26 +213,28 @@
           <div id="grid-pinned-market" class="grid"></div>
         </section>
 
-        <section class="group">
-          <h2 class="section-title">国内指数</h2>
-          <div id="grid-cn" class="grid"></div>
-        </section>
-        <section class="group">
-          <h2 class="section-title">全球指数</h2>
-          <div id="grid-global" class="grid"></div>
-        </section>
-        <section class="group">
-          <h2 class="section-title">债券市场</h2>
-          <div id="grid-bond" class="grid"></div>
-        </section>
-        <section class="group">
-          <h2 class="section-title">大宗商品</h2>
-          <div id="grid-commodity" class="grid"></div>
-        </section>
-        <section class="group">
-          <h2 class="section-title">美国宏观经济</h2>
-          <div id="grid-usmacro" class="grid"></div>
-        </section>
+        <div class="market-sections" id="market-sections">
+          <section class="group" data-mgroup="cn">
+            <h2 class="section-title">国内指数<span class="section-count" data-mgroup-count="cn"></span></h2>
+            <div id="grid-cn" class="grid"></div>
+          </section>
+          <section class="group" data-mgroup="global">
+            <h2 class="section-title">全球指数<span class="section-count" data-mgroup-count="global"></span></h2>
+            <div id="grid-global" class="grid"></div>
+          </section>
+          <section class="group" data-mgroup="bond">
+            <h2 class="section-title">债券市场<span class="section-count" data-mgroup-count="bond"></span></h2>
+            <div id="grid-bond" class="grid"></div>
+          </section>
+          <section class="group" data-mgroup="commodity">
+            <h2 class="section-title">大宗商品<span class="section-count" data-mgroup-count="commodity"></span></h2>
+            <div id="grid-commodity" class="grid"></div>
+          </section>
+          <section class="group" data-mgroup="usmacro">
+            <h2 class="section-title">美国宏观经济<span class="section-count" data-mgroup-count="usmacro"></span></h2>
+            <div id="grid-usmacro" class="grid"></div>
+          </section>
+        </div>
       </section>
 
       <section class="page" id="page-industry" role="tabpanel" aria-label="行业概览" hidden>
@@ -328,7 +338,7 @@
           <polyline points="3 17 9 11 13 15 21 7" />
           <polyline points="15 7 21 7 21 13" />
         </svg>
-        <span>市场</span>
+        <span>指数</span>
       </button>
       <button class="bottom-tab" data-page="industry" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -353,6 +363,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js?v=20261223h"></script>
+  <script src="app.js?v=20261224a"></script>
 </body>
 </html>
