@@ -104,19 +104,21 @@ svg {
   border-bottom: 1px solid var(--border);
 }
 
-/* 与下方 .content 同构（max-width + 左右 padding 一致），任意屏幕下左右边缘严格对齐 */
+/* 与下方 .content 同构（max-width + 左右 padding 一致），桌面端三列对称网格让 Tab 严格正居中且永不撞右侧操作区 */
 .topbar-inner {
   max-width: 1480px;
   margin: 0 auto;
   padding: 10px 32px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
 }
 
-/* 桌面端左侧分段式 Tab */
+/* 桌面端顶部正居中分段式 Tab */
 .tabs {
+  grid-column: 2;
+  justify-self: center;
   display: flex;
   gap: 3px;
   padding: 4px;
@@ -155,10 +157,11 @@ svg {
 }
 
 .topbar-actions {
+  grid-column: 3;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-left: auto;
   flex: none;
 }
 
@@ -349,17 +352,13 @@ svg {
   to { opacity: 1; transform: none; }
 }
 
-.page-footnote {
-  margin-top: 24px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  font-size: 11.5px;
-  line-height: 1.65;
-  color: var(--text-dim);
-}
-
 .group {
   margin-bottom: 26px;
+}
+
+.page > .group:last-child,
+.market-sections > .group:last-child {
+  margin-bottom: 0;
 }
 
 .group[hidden] {
@@ -1778,7 +1777,15 @@ svg {
     position: relative;
   }
 
+  .topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
   .topbar-actions {
+    grid-column: auto;
+    justify-self: auto;
     width: 100%;
     margin-left: 0;
     justify-content: space-between;
@@ -1933,13 +1940,6 @@ svg {
 
   .market-group-pill.active {
     box-shadow: 0 4px 12px -5px rgba(37, 99, 235, 0.5);
-  }
-
-  .page-footnote {
-    margin-top: 14px;
-    padding-top: 10px;
-    font-size: 11px;
-    line-height: 1.55;
   }
 
   .group { margin-bottom: 16px; }
