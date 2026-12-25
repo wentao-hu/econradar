@@ -90,6 +90,18 @@ button {
   cursor: pointer;
 }
 
+.tab:focus-visible,
+.refresh-btn:focus-visible,
+.ind-seg-btn:focus-visible,
+.ind-group-pill:focus-visible,
+.ov-seg-btn:focus-visible,
+.ov-more:focus-visible,
+.text-link:focus-visible,
+.bottom-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 svg {
   display: block;
 }
@@ -147,8 +159,10 @@ svg {
   height: 16px;
 }
 
-.tab:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--text);
+  }
 }
 
 .tab.active {
@@ -311,10 +325,12 @@ svg {
   height: 14px;
 }
 
-.refresh-btn:hover {
-  color: var(--accent-ink);
-  border-color: var(--accent-line);
-  background: var(--wash);
+@media (hover: hover) {
+  .refresh-btn:hover {
+    color: var(--accent-ink);
+    border-color: var(--accent-line);
+    background: var(--wash);
+  }
 }
 
 .refresh-btn:active {
@@ -657,10 +673,12 @@ svg {
   opacity: 0.72;
 }
 
-.ind-group-pill:hover {
-  color: var(--accent-ink);
-  border-color: var(--accent-line);
-  background: var(--wash);
+@media (hover: hover) {
+  .ind-group-pill:hover {
+    color: var(--accent-ink);
+    border-color: var(--accent-line);
+    background: var(--wash);
+  }
 }
 
 .ind-group-pill.active {
@@ -774,7 +792,7 @@ svg {
 .card-ind-sub-label {
   min-width: 22px;
   text-align: right;
-  font-weight: 400;
+  font-weight: 500;
 }
 
 .grid-cn-industry.dnd-locked .card-title .grip {
@@ -1307,15 +1325,18 @@ svg {
   white-space: nowrap;
 }
 
-.ov-more:hover {
-  color: var(--accent-ink);
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .ov-more:hover {
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+  }
 }
 
 /* 指数与债券紧凑数据表：无斑马纹，仅靠细线与等宽右对齐 */
 .ov-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
   font-variant-numeric: tabular-nums;
 }
@@ -1342,6 +1363,14 @@ svg {
 @media (hover: hover) {
   .ov-table tbody tr:hover td {
     background: var(--surface-3);
+  }
+
+  .ov-table tbody tr:hover td:first-child {
+    border-radius: 6px 0 0 6px;
+  }
+
+  .ov-table tbody tr:hover td:last-child {
+    border-radius: 0 6px 6px 0;
   }
 }
 
@@ -1383,6 +1412,23 @@ svg {
 .ov-table-bonds .col-name { width: 38%; }
 .ov-table-bonds tbody td { padding: 14px 4px; }
 .ov-table-bonds .ov-yield { font-weight: 600; letter-spacing: -0.015em; color: var(--text); font-size: 13.5px; }
+
+@media (min-width: 768px) {
+  .ov-table {
+    width: calc(100% + 12px);
+    margin: 0 -6px;
+  }
+
+  .ov-table thead th.col-name,
+  .ov-table tbody td.col-name {
+    padding-left: 6px;
+  }
+
+  .ov-table thead th.col-num:last-child,
+  .ov-table tbody td.col-num:last-child {
+    padding-right: 6px;
+  }
+}
 
 .ov-link {
   color: inherit;
@@ -1542,10 +1588,12 @@ svg {
   height: 13px;
 }
 
-.text-link:hover {
-  color: var(--accent-ink);
-  border-color: var(--accent-line);
-  background: var(--wash);
+@media (hover: hover) {
+  .text-link:hover {
+    color: var(--accent-ink);
+    border-color: var(--accent-line);
+    background: var(--wash);
+  }
 }
 
 .ff-toolbar {
@@ -1667,6 +1715,19 @@ svg {
   gap: 11px;
   padding: 8px 0;
   border-bottom: 1px solid var(--border-subtle);
+  transition: background 0.12s;
+}
+
+@media (hover: hover) and (min-width: 768px) {
+  .ff-row {
+    margin: 0 -6px;
+    padding: 8px 6px;
+    border-radius: 6px;
+  }
+
+  .ff-row:hover {
+    background: var(--surface-3);
+  }
 }
 
 .ff-row:last-child {
@@ -2230,6 +2291,12 @@ svg {
     text-decoration: none;
     color: inherit;
     font-variant-numeric: tabular-nums;
+    transition: background 0.12s, border-color 0.12s;
+  }
+
+  .ov-bond-cell:active {
+    background: var(--surface-3);
+    border-color: var(--border-strong);
   }
 
   .ov-bond-cell-top {
@@ -2249,7 +2316,8 @@ svg {
 
   .ov-bond-cell-pct {
     font-size: 10px;
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     white-space: nowrap;
   }
 

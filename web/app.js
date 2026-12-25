@@ -52,7 +52,7 @@ const refreshBtn = document.getElementById('refresh-btn');
 const refreshLabelEl = refreshBtn.querySelector('.refresh-label');
 const toastEl = document.getElementById('toast');
 
-const APP_VERSION = '20261225b';
+const APP_VERSION = '20261225c';
 const VERSION_RELOAD_KEY = 'econradar-reloaded-ver';
 const RELOAD_PAGE_KEY = 'econradar-reload-page';
 const VERSION_CHECK_GAP_MS = 30 * 1000;
