@@ -29,12 +29,12 @@
   --accent-ink: #1D4B72;
   --accent-soft: rgba(36, 92, 138, 0.06);
   --accent-line: rgba(36, 92, 138, 0.22);
-  --up: #C0392B;
-  --up-bg: rgba(192, 57, 43, 0.07);
-  --up-line: rgba(192, 57, 43, 0.22);
-  --down: #2C7A52;
-  --down-bg: rgba(44, 122, 82, 0.075);
-  --down-line: rgba(44, 122, 82, 0.22);
+  --up: #D62424;
+  --up-bg: rgba(214, 36, 36, 0.07);
+  --up-line: rgba(214, 36, 36, 0.22);
+  --down: #0A8034;
+  --down-bg: rgba(10, 128, 52, 0.07);
+  --down-line: rgba(10, 128, 52, 0.22);
   --flat: #6D6B67;
   --flat-bg: rgba(13, 13, 13, 0.055);
   --track: rgba(13, 13, 13, 0.07);
@@ -1098,8 +1098,8 @@ svg {
   padding: 3px 9px;
   border-radius: 6px;
   font-size: var(--pill-size);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -1116,7 +1116,7 @@ svg {
   align-self: center;
   min-width: 0;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--text-muted);
   white-space: nowrap;
@@ -1153,8 +1153,8 @@ svg {
 /* 美国宏观经济：绝对值为主要观察对象，数值放大并着色 */
 .card-value-first .card-price {
   font-size: calc(var(--price-size) + 5px);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--text);
 }
 
@@ -1399,7 +1399,7 @@ svg {
   padding: 1.5px 6px;
   border-radius: 5px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
@@ -1409,7 +1409,7 @@ svg {
 
 .ov-pct {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -1490,7 +1490,7 @@ svg {
 
 .ov-rank-val {
   flex: none;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1647,7 +1647,7 @@ svg {
 
 .ff-total {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1702,11 +1702,11 @@ svg {
 }
 
 .ff-track.in .ff-bar {
-  background: linear-gradient(90deg, var(--up), rgba(192, 57, 43, 0.62));
+  background: linear-gradient(90deg, var(--up), rgba(214, 36, 36, 0.68));
 }
 
 .ff-track.out .ff-bar {
-  background: linear-gradient(90deg, var(--down), rgba(44, 122, 82, 0.62));
+  background: linear-gradient(90deg, var(--down), rgba(10, 128, 52, 0.68));
 }
 
 .ff-value {
@@ -1714,7 +1714,7 @@ svg {
   width: 78px;
   text-align: right;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
@@ -2270,7 +2270,7 @@ svg {
 
   .ov-bond-cell-bp {
     font-size: 10px;
-    font-weight: 500;
+    font-weight: 600;
   }
 
   .ov-split { gap: 10px; }
