@@ -143,15 +143,15 @@ function drawEmptySvgChart() {
   const padT = 20;
   const padB = 24;
   const ch = H - padT - padB;
-  const fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif';
+  const fontFamily = "'Anthropic Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif";
   let grid = '';
   for (let i = 0; i <= 4; i += 1) {
     const y = padT + (ch * i) / 4;
-    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(15,23,42,0.06)" stroke-width="1"/>`;
+    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(13,13,13,0.06)" stroke-width="1"/>`;
   }
   chartSvg.innerHTML =
     grid +
-    `<text x="${(W / 2).toFixed(1)}" y="${(H / 2 + 4).toFixed(1)}" text-anchor="middle" fill="#94a3b8" font-size="${W < 440 ? 12 : 13}" font-family='${fontFamily}'>点击上方按钮选择国债收益率曲线</text>`;
+    `<text x="${(W / 2).toFixed(1)}" y="${(H / 2 + 4).toFixed(1)}" text-anchor="middle" fill="#858580" font-size="${W < 440 ? 12 : 13}" font-family="${fontFamily}">点击上方按钮选择国债收益率曲线</text>`;
   chartModel = null;
 }
 
@@ -298,13 +298,13 @@ function drawMultiSvgChart(keys, dates, maps) {
   const xOf = (i) => padL + (dates.length <= 1 ? cw / 2 : (i / (dates.length - 1)) * cw);
   const yOf = (v) => padT + ((hi - v) / (hi - lo)) * ch;
 
-  const fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif';
+  const fontFamily = "'Anthropic Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif";
   let grid = '';
   for (let i = 0; i <= 4; i += 1) {
     const v = hi - ((hi - lo) * i) / 4;
     const y = yOf(v);
-    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(15,23,42,0.07)" stroke-width="1"/>`;
-    grid += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="${fontSize}" font-family='${fontFamily}'>${v.toFixed(need3Digits ? 3 : 2)}%</text>`;
+    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(13,13,13,0.06)" stroke-width="1"/>`;
+    grid += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#555552" font-size="${fontSize}" font-family="${fontFamily}">${v.toFixed(need3Digits ? 3 : 2)}%</text>`;
   }
 
   const midIdx = Math.floor(dates.length / 2);
@@ -314,7 +314,7 @@ function drawMultiSvgChart(keys, dates, maps) {
     [xOf(midIdx), fmtXDate(dates[midIdx]), 'middle'],
     [W - padR, fmtXDate(dates[dates.length - 1]), 'end'],
   ]
-    .map(([x, txt, anchor]) => `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="${anchor}" fill="#64748b" font-size="${fontSize}" font-family='${fontFamily}'>${txt}</text>`)
+    .map(([x, txt, anchor]) => `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="${anchor}" fill="#555552" font-size="${fontSize}" font-family="${fontFamily}">${txt}</text>`)
     .join('');
 
   let defs = '';
@@ -348,7 +348,7 @@ function drawMultiSvgChart(keys, dates, maps) {
     grid +
     xLabels +
     paths +
-    `<line id="cross-x" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" stroke="rgba(15,23,42,0.32)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>` +
+    `<line id="cross-x" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" stroke="rgba(13,13,13,0.28)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>` +
     dots;
 
   chartModel = { W, H, padL, padR, cw, keys, dates, maps, xOf, yOf };
