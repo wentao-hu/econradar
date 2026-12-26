@@ -4,7 +4,7 @@
    activate 时清空全部历史缓存，fetch 对页面与脚本一律直连网络（cache: 'no-store'），
    彻底避免手机端因旧缓存滞留看不到最新改动。 */
 
-const SW_VERSION = 'econradar-pwa-v30';
+const SW_VERSION = 'econradar-pwa-v31';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

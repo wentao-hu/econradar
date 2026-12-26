@@ -375,9 +375,29 @@ svg {
   margin-bottom: 26px;
 }
 
-.page > .group:last-child,
-.market-sections > .group:last-child {
+.page > .group:last-of-type,
+.market-sections > .group:last-of-type {
   margin-bottom: 0;
+}
+
+/* Tab 页底“今日”交易日标注：柔和浅灰小字、紧凑不抢眼 */
+.trading-day-note {
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 400;
+  color: var(--text-dim);
+  opacity: 0.9;
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+
+.trading-day-note-ov {
+  margin-top: 8px;
+}
+
+.trading-day-note[hidden] {
+  display: none;
 }
 
 .group[hidden] {
@@ -2354,6 +2374,17 @@ svg {
   .ov-rank-top { font-size: 11px; gap: 4px; }
   .ov-rank-track { height: 2px; }
 
+  .trading-day-note {
+    margin-top: 10px;
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+
+  .trading-day-note-ov {
+    margin-top: 5px;
+    font-size: 10px;
+  }
+
   .toast {
     font-size: 12px;
   }
@@ -2420,6 +2451,7 @@ svg {
   .card-spark { width: 52px; height: 18px; }
   .card-ind-sub-row { font-size: 9px; gap: 2px; }
   .card-ind-sub-label { min-width: 18px; }
+  .trading-day-note { font-size: 9.5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

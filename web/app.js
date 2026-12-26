@@ -52,7 +52,7 @@ const refreshBtn = document.getElementById('refresh-btn');
 const refreshLabelEl = refreshBtn.querySelector('.refresh-label');
 const toastEl = document.getElementById('toast');
 
-const APP_VERSION = '20261225c';
+const APP_VERSION = '20261226a';
 const VERSION_RELOAD_KEY = 'econradar-reloaded-ver';
 const RELOAD_PAGE_KEY = 'econradar-reload-page';
 const VERSION_CHECK_GAP_MS = 30 * 1000;
@@ -60,11 +60,16 @@ const CACHE_KEY = 'econradar-web-latest-v1';
 const ORDER_PREFIX = 'econradar-web-card-order:';
 const PIN_KEY = 'econradar-web-pinned-v1';
 const DATA_API_URL = 'https://econradar-sync.pages.dev/api/data';
-const DATA_FETCH_TIMEOUT_MS = 18000;
-const FALLBACK_FETCH_TIMEOUT_MS = 8000;
+const DIRECT_FETCH_TIMEOUT_MS = 5000;
+const STAGE_TIMEOUTS_FAST = [7500, 9500, 11500];
+const STAGE_TIMEOUTS_IND_FULL = [15000, 17000];
+const FALLBACK_FETCH_TIMEOUT_MS = 6000;
+const COLD_FALLBACK_DELAY_MS = 2500;
+const DIRECT_MACRO_FRESH_MS = 30 * 60 * 1000;
 const STAY_REFRESH_MS = 10 * 60 * 1000;
 const RESUME_MIN_GAP_MS = 5 * 1000;
-const STALE_INFLIGHT_MS = 12 * 1000;
+const STALE_INFLIGHT_MS = 14 * 1000;
+const EXPECTED_CN_INDUSTRY_COUNT = 38;
 
 // 跨设备排序同步：Cloudflare Pages Functions + KV，固定共享 key
 const SYNC_URL = 'https://econradar-sync.pages.dev/api/order';
@@ -80,10 +85,15 @@ let state = {
   statusKind: 'syncing', // 'syncing' | 'live' | 'partial' | 'error' | 'cache'
   lastError: '',
   lastRefreshOkAt: 0,
+  stagesDone: 0,
+  stagesTotal: 0,
+  failedStages: [], // 本轮最终失败的 stage key 列表，供点击状态栏精准局部重试
+  directMacroOkAt: 0,
 };
 let activeRequestSeq = 0;
 let activeFetchController = null;
 let activeFetchStartedAt = 0;
+let initialSyncTimer = null;
 let indPeriod = '1d';
 let indSort = 'custom';
 let indGroup = 'all';
@@ -1414,6 +1424,71 @@ function renderItems(items) {
   applyIndustryView();
 }
 
+/** 分阶段局部增量渲染：仅更新已到达分组的卡片，不删其他尚未到达分组的卡片与骨架屏 */
+function upsertGroupCards(groupKeys) {
+  if (!state.data) return;
+  const targetGroups = new Set(groupKeys);
+  const subset = collectItems(state.data).filter((it) => targetGroups.has(it.group));
+  if (!subset.length) return;
+
+  const activeByGroup = new Map();
+  for (const g of targetGroups) activeByGroup.set(g, new Set());
+  for (const item of subset) {
+    if (activeByGroup.has(item.group)) activeByGroup.get(item.group).add(item.code);
+  }
+
+  // 仅清理本次有完整新数据到达的分组内已下线旧卡，绝不误伤其他未到达分组
+  for (const [code, card] of cardMap.entries()) {
+    const home = card._homeGrid;
+    const gEntry = Object.entries(grids).find(([, el]) => el === home);
+    const gKey = gEntry && gEntry[0];
+    if (gKey && activeByGroup.has(gKey) && activeByGroup.get(gKey).size > 0 && !activeByGroup.get(gKey).has(code)) {
+      card.remove();
+      cardMap.delete(code);
+    }
+  }
+
+  for (const gKey of targetGroups) {
+    const grid = grids[gKey];
+    if (grid && activeByGroup.get(gKey).size > 0) {
+      grid.querySelectorAll('.card.skeleton').forEach((el) => el.remove());
+    }
+  }
+
+  for (const item of subset) {
+    const target = grids[item.group];
+    if (!target) continue;
+    let card = cardMap.get(item.code);
+    if (!card) {
+      card = createCard(item);
+      card._homeGrid = target;
+      cardMap.set(item.code, card);
+      target.appendChild(card);
+    } else {
+      card._homeGrid = target;
+      const isPinnedInSection =
+        Boolean(pinnedGrids[pageOfHomeGrid(target)]) && pinnedCodes.includes(item.code);
+      if (!isPinnedInSection && card.parentElement !== target) {
+        target.appendChild(card);
+      }
+    }
+    updateCard(card, item);
+  }
+
+  for (const gKey of targetGroups) {
+    if (grids[gKey]) applySavedOrder(grids[gKey]);
+  }
+  applyDataOrder(subset);
+  applyPins();
+  if (targetGroups.has('usmacro')) reorderUsMacroGrid();
+  updateMarketGroupBadges();
+  applyMarketView();
+  updateIndustryGroupBadges();
+  applyIndustryView();
+  refitAllTitles();
+  refitAllPills();
+}
+
 const MARKET_GROUP_BASE_LABELS = {
   all: '全部',
   cn: '国内指数',
@@ -1745,15 +1820,6 @@ document.querySelectorAll('input[name="ff-range"]').forEach((radio) => {
 
 /* ---------- 状态与提示 ---------- */
 
-const SOURCE_LABELS = {
-  indices: '核心指数',
-  usbond: '债券收益率',
-  usmacro: '美国宏观',
-  pce: '美国PCE',
-  industries: '行业指数',
-  fundflow: '资金流向',
-};
-
 function isCompactView() {
   return window.matchMedia('(max-width: 767px)').matches;
 }
@@ -1765,37 +1831,33 @@ function showToast(message) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4500);
 }
 
-function getFailedModuleNames(sourceStatus) {
-  if (!sourceStatus || typeof sourceStatus !== 'object') return [];
-  const names = [];
-  for (const [key, val] of Object.entries(sourceStatus)) {
-    if (!val || typeof val !== 'object') continue;
-    let failed = false;
-    if ('ok' in val) {
-      failed = val.ok === false;
-    } else {
-      failed = Object.values(val).some((sub) => sub && sub.ok === false);
-    }
-    if (failed) names.push(SOURCE_LABELS[key] || key);
-  }
-  return names;
+const STAGE_LABELS = {
+  bondsMacro: { full: '债券与宏观', short: '债券' },
+  core: { full: '核心指数', short: '指数' },
+  fundflow: { full: '资金流向', short: '资金' },
+  industries: { full: '行业指数', short: '行业' },
+};
+
+function getFailedStageNames(short = false) {
+  return (state.failedStages || []).map((k) => {
+    const spec = STAGE_LABELS[k];
+    return spec ? (short ? spec.short : spec.full) : k;
+  });
 }
 
 function getDisplayTimestampIso() {
   const data = state.data;
   if (!data) return '';
-  if (
-    data.sourceStatus &&
-    data.sourceStatus.indices &&
-    data.sourceStatus.indices.ok === false &&
-    data.indicesUpdatedAt
-  ) {
+  const coreFailed =
+    (state.failedStages && state.failedStages.includes('core')) ||
+    (data.sourceStatus && data.sourceStatus.indices && data.sourceStatus.indices.ok === false);
+  if (coreFailed && data.indicesUpdatedAt) {
     return data.indicesUpdatedAt;
   }
-  return data.generatedAt || '';
+  return data.generatedAt || data.indicesUpdatedAt || '';
 }
 
-/** 统一从当前状态渲染顶栏进度条、状态点、文案、按钮与可点击重试交互 */
+/** 统一从当前状态渲染顶栏进度条、状态点、文案、按钮与可点击局部重试交互 */
 function renderStatus() {
   const compact = isCompactView();
   const tsIso = getDisplayTimestampIso();
@@ -1805,15 +1867,14 @@ function renderStatus() {
   refreshBtn.disabled = state.loading;
   refreshBtn.classList.toggle('spinning', state.loading);
   if (refreshLabelEl) {
-    refreshLabelEl.textContent = state.loading
-      ? state.retrying
-        ? '重试中'
-        : '刷新中'
-      : '刷新';
+    refreshLabelEl.textContent = state.loading ? '刷新中' : '刷新';
   }
 
   if (state.loading) {
-    const label = state.retrying ? '重试中…' : '刷新中…';
+    const hasProgress = state.stagesTotal > 1 && state.stagesDone > 0;
+    const label = hasProgress
+      ? `更新中 ${state.stagesDone}/${state.stagesTotal}`
+      : '刷新中…';
     dataStatusEl.className = 'data-status is-syncing';
     dataStatusEl.removeAttribute('role');
     dataStatusEl.removeAttribute('tabindex');
@@ -1824,8 +1885,8 @@ function renderStatus() {
         ? `${label} · 当前 ${stamp}`
         : label;
     dataStatusEl.title = stamp
-      ? `正在获取最新实时数据，当前先展示 ${fmtBeijing(tsIso)} 数据`
-      : '正在获取最新实时数据…';
+      ? `正在分阶段获取最新数据（${state.stagesDone}/${state.stagesTotal || 4}），已到板块优先更新`
+      : '正在分阶段获取最新实时数据…';
     return;
   }
 
@@ -1856,12 +1917,22 @@ function renderStatus() {
     dataStatusEl.setAttribute('role', 'button');
     dataStatusEl.setAttribute('tabindex', '0');
     statusDot.className = 'status-dot warn';
+    const shortNames = getFailedStageNames(true);
+    const fullNames = getFailedStageNames(false);
+    const compactFail =
+      shortNames.length === 1 ? `${shortNames[0]}未更新` : '部分未更新';
+    const desktopFail =
+      fullNames.length > 0 ? `${fullNames.join('、')}未更新（点击重试）` : '部分未更新（点击重试）';
     updateTimeEl.textContent = compact
-      ? `${stamp} · 部分未更新`
-      : `更新于 ${stamp} · 部分未更新`;
+      ? stamp
+        ? `${stamp} · ${compactFail}`
+        : compactFail
+      : stamp
+        ? `更新于 ${stamp} · ${desktopFail}`
+        : desktopFail;
     dataStatusEl.title = state.lastError
-      ? `${state.lastError}（点击可立即重试）`
-      : '部分数据源未更新，已沿用上次数据（点击可重试）';
+      ? `${state.lastError}（点击仅重试未更新模块）`
+      : '部分数据源未更新，已沿用上次数据（点击仅重试未更新模块）';
     return;
   }
 
@@ -2244,7 +2315,296 @@ function renderOverview(payload) {
   renderOverviewFundFlow(payload.fundflow);
 }
 
-/* ---------- 数据渲染 ---------- */
+/* ---------- 页面底部“今日”交易日标注 ---------- */
+
+const WEEKDAY_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+function extractYmdFromTime(timeStr) {
+  if (typeof timeStr !== 'string') return '';
+  const m = timeStr.match(/(\d{4})[-/](\d{2})[-/](\d{2})/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+
+function fmtTradeDateWithWeekday(ymd, { short = false } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || '')) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const datePart = short ? `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : ymd;
+  return `${datePart}（${WEEKDAY_CN[dow]}）`;
+}
+
+/** 从国内 A 股核心指数（上证优先）提取最新交易所交易日 YYYY-MM-DD */
+function resolveCnLiveTradeDate(payload) {
+  if (!payload || !Array.isArray(payload.indices)) return '';
+  const cnValid = payload.indices.filter((it) => it && it.group === 'cn' && !it.error);
+  const sh = cnValid.find((it) => it.code === 'sh000001');
+  const shDate = sh ? extractYmdFromTime(sh.time) : '';
+  if (shDate) return shDate;
+  let latest = '';
+  for (const it of cnValid) {
+    const d = extractYmdFromTime(it.time);
+    if (d && d > latest) latest = d;
+  }
+  return latest;
+}
+
+/** 从中证 38 行业提取收盘交易日 YYYY-MM-DD（优先取多数一致的最新有效日期） */
+function resolveCnIndustryTradeDate(payload) {
+  if (!payload || !Array.isArray(payload.industries)) return '';
+  const counts = new Map();
+  for (const it of payload.industries) {
+    if (!it || it.group !== 'cnIndex' || it.error) continue;
+    const d = extractYmdFromTime(it.time);
+    if (d) counts.set(d, (counts.get(d) || 0) + 1);
+  }
+  let bestDate = '';
+  let bestCount = -1;
+  for (const [d, c] of counts.entries()) {
+    if (c > bestCount || (c === bestCount && d > bestDate)) {
+      bestDate = d;
+      bestCount = c;
+    }
+  }
+  return bestDate;
+}
+
+/** 校验本地是否已完整持有全部 38 个中证行业且共同交易日一致；完整时返回 YYYY-MM-DD，否则返回 "" */
+function getCompleteLocalCnTradeDate(payload) {
+  if (!payload || !Array.isArray(payload.industries)) return '';
+  const cnItems = payload.industries.filter((it) => it && it.group === 'cnIndex');
+  if (cnItems.length < EXPECTED_CN_INDUSTRY_COUNT) return '';
+  let commonDate = '';
+  for (const it of cnItems) {
+    if (
+      it.error ||
+      it.perfMode !== 'calendar' ||
+      !Array.isArray(it.series) ||
+      it.series.length < 2 ||
+      !Number.isInteger(it.weekSeriesLen) ||
+      it.weekSeriesLen < 2 ||
+      it.weekPct == null ||
+      it.monthPct == null
+    ) {
+      return '';
+    }
+    const d = extractYmdFromTime(it.time);
+    if (!d) return '';
+    if (!commonDate) commonDate = d;
+    else if (commonDate !== d) return '';
+  }
+  return commonDate;
+}
+
+function setTradingNote(elId, text) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!text) {
+    el.textContent = '';
+    el.hidden = true;
+    return;
+  }
+  el.textContent = text;
+  el.hidden = false;
+}
+
+/** 在「概览」「行业」「资金」三个 Tab 底部标注“今日”对应的实际交易日（含周几） */
+function renderTradingDayNotes() {
+  const data = state.data;
+  if (!data) {
+    setTradingNote('ov-trading-day-note', '');
+    setTradingNote('ind-trading-day-note', '');
+    setTradingNote('ff-trading-day-note', '');
+    return;
+  }
+
+  const cnDate = resolveCnLiveTradeDate(data);
+  const indDate = resolveCnIndustryTradeDate(data);
+
+  // 概览页：当 A 股盘中与中证行业收盘跨日时如实分别标注；周末/休市/盘后同日则简洁一行说明
+  if (cnDate && indDate && cnDate !== indDate) {
+    setTradingNote(
+      'ov-trading-day-note',
+      `注：“今日”指 ${fmtTradeDateWithWeekday(cnDate)}，行业收盘为 ${fmtTradeDateWithWeekday(indDate, { short: true })}`
+    );
+  } else if (cnDate || indDate) {
+    setTradingNote(
+      'ov-trading-day-note',
+      `注：“今日”指 ${fmtTradeDateWithWeekday(cnDate || indDate)}，海外按各市场最新交易日`
+    );
+  } else {
+    setTradingNote('ov-trading-day-note', '');
+  }
+
+  // 行业页：中证行业统一按最新收盘交易日标注
+  setTradingNote(
+    'ind-trading-day-note',
+    indDate ? `注：“今日”对应最新交易日 ${fmtTradeDateWithWeekday(indDate)}` : ''
+  );
+
+  // 资金页：A 股行业板块资金流向与 A 股交易所交易日严格同步（周末/节假日指向上一交易日）
+  const ffDate = cnDate || indDate;
+  setTradingNote(
+    'ff-trading-day-note',
+    ffDate ? `注：“今日”对应最新交易日 ${fmtTradeDateWithWeekday(ffDate)}` : ''
+  );
+}
+
+/* ---------- 浏览器直连官方源（与 lib/usbond.js & lib/usmacro.js 100% 同源同口径） ---------- */
+
+const DIRECT_USBOND_PAGE_URL = 'https://data.eastmoney.com/cjsj/zmgzsyl.html';
+const DIRECT_USBOND_API_URL =
+  'https://datacenter-web.eastmoney.com/api/data/v1/get' +
+  '?reportName=RPTA_WEB_TREASURYYIELD' +
+  '&columns=SOLAR_DATE,EMM00166466,EMM00166469,EMG00001306,EMG00001310,EMG00001312' +
+  '&pageNumber=1&pageSize=15&sortColumns=SOLAR_DATE&sortTypes=-1&source=WEB&client=WEB';
+
+const DIRECT_USBOND_META = [
+  { code: 'globalbd_cn10yt', group: 'bond', name: '中国10年期国债收益率', unit: '%', digits: 4, field: 'EMM00166466', url: DIRECT_USBOND_PAGE_URL },
+  { code: 'globalbd_cn30yt', group: 'bond', name: '中国30年期国债收益率', unit: '%', digits: 4, field: 'EMM00166469', url: DIRECT_USBOND_PAGE_URL },
+  { code: 'globalbd_us2yt', group: 'bond', name: '美债2年收益率', unit: '%', digits: 2, field: 'EMG00001306', url: DIRECT_USBOND_PAGE_URL },
+  { code: 'globalbd_us10yt', group: 'bond', name: '美债10年收益率', unit: '%', digits: 2, field: 'EMG00001310', url: DIRECT_USBOND_PAGE_URL },
+  { code: 'globalbd_us30yt', group: 'bond', name: '美债30年收益率', unit: '%', digits: 2, field: 'EMG00001312', url: DIRECT_USBOND_PAGE_URL },
+];
+
+const DIRECT_EM_MACRO_API_URL = 'https://datacenter-web.eastmoney.com/api/data/v1/get';
+const DIRECT_USMACRO_META = [
+  { code: 'usmacro_fed_rate', group: 'usmacro', kind: 'macro', indicatorId: 'EMG00342250', name: '美联储利率', unit: '%', digits: 2, valueDivisor: 1, url: 'https://data.eastmoney.com/cjsj/foreign_0_22.html' },
+  { code: 'usmacro_cpi_headline', group: 'usmacro', kind: 'macro', indicatorId: 'EMG00000733', name: '美国CPI', unit: '%', digits: 2, valueDivisor: 1, url: 'https://data.eastmoney.com/cjsj/foreign_0_12.html' },
+  { code: 'usmacro_cpi', group: 'usmacro', kind: 'macro', indicatorId: 'EMG00000746', name: '美国核心CPI', unit: '%', digits: 2, valueDivisor: 1, url: 'https://data.eastmoney.com/cjsj/foreign_0_14.html' },
+  { code: 'usmacro_nonfarm', group: 'usmacro', kind: 'macro', indicatorId: 'EMG00152118', name: '非农就业人数变化', unit: '万', digits: 2, valueDivisor: 10, url: 'https://data.eastmoney.com/cjsj/foreign_0_2.html' },
+  { code: 'usmacro_unemployment', group: 'usmacro', kind: 'macro', indicatorId: 'EMG00001039', name: '失业率', unit: '%', digits: 2, valueDivisor: 1, url: 'https://data.eastmoney.com/cjsj/foreign_0_4.html' },
+];
+
+function toFixedSafe(v, digits) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  const rounded = Number(n.toFixed(digits));
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/** 与 lib/usbond.js parseBondSeries 逐行保持完全一致 */
+function parseDirectBondSeries(rows, meta) {
+  const valid = (Array.isArray(rows) ? rows : []).filter(
+    (r) => r && r[meta.field] != null && Number.isFinite(Number(r[meta.field]))
+  );
+  const latest = valid[0];
+  const prev = valid[1];
+  if (!latest) return { ...meta, error: 'no-data' };
+
+  const price = toFixedSafe(latest[meta.field], meta.digits);
+  const prevVal = prev ? toFixedSafe(prev[meta.field], meta.digits) : null;
+  if (price == null) return { ...meta, error: 'parse-failed' };
+
+  const change = prevVal != null ? toFixedSafe(price - prevVal, meta.digits) : null;
+  const bpDigits = Math.max(0, meta.digits - 2);
+  const changeBp = change != null ? toFixedSafe(change * 100, bpDigits) : null;
+  const dateStr = String(latest.SOLAR_DATE || '').slice(0, 10);
+
+  return {
+    ...meta,
+    price,
+    prev: prevVal,
+    change,
+    changeBp,
+    time: dateStr ? `${dateStr} 收盘` : '收盘',
+  };
+}
+
+/** 简单 GET 直连官方 CORS 接口（零自定义头、零预检 OPTIONS，带时间戳穿透缓存） */
+async function fetchSimpleJson(url, { timeoutMs = DIRECT_FETCH_TIMEOUT_MS, signal } = {}) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onParentAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      const abortErr = new Error('请求已取消');
+      abortErr.isCanceled = true;
+      throw abortErr;
+    }
+    signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const sep = url.includes('?') ? '&' : '?';
+    const res = await fetch(`${url}${sep}_=${Date.now()}`, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      if (signal && signal.aborted && !timedOut) {
+        const abortErr = new Error('请求已取消');
+        abortErr.isCanceled = true;
+        throw abortErr;
+      }
+      throw new Error('直连超时');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onParentAbort);
+  }
+}
+
+async function fetchDirectUsBond(signal) {
+  const json = await fetchSimpleJson(DIRECT_USBOND_API_URL, {
+    timeoutMs: DIRECT_FETCH_TIMEOUT_MS,
+    signal,
+  });
+  const rows = json && json.result && Array.isArray(json.result.data) ? json.result.data : [];
+  if (!rows.length) throw new Error('国债数据返回为空');
+  const parsed = DIRECT_USBOND_META.map((meta) => parseDirectBondSeries(rows, meta));
+  if (!parsed.some((it) => it && !it.error)) throw new Error('国债数据解析失败');
+  return parsed;
+}
+
+async function fetchDirectUsMacroOne(meta, signal) {
+  const filter = encodeURIComponent(`(INDICATOR_ID="${meta.indicatorId}")`);
+  const url =
+    `${DIRECT_EM_MACRO_API_URL}?reportName=RPT_ECONOMICVALUE_USANEW&columns=ALL` +
+    `&filter=${filter}&pageNumber=1&pageSize=8` +
+    '&sortColumns=REPORT_DATE&sortTypes=-1&source=WEB&client=WEB';
+  const json = await fetchSimpleJson(url, {
+    timeoutMs: DIRECT_FETCH_TIMEOUT_MS,
+    signal,
+  });
+  const rows = (json && json.result && json.result.data) || [];
+  const row = rows.find((r) => r.VALUE != null);
+  if (!row) return { ...meta, error: 'no-data' };
+  const value = toFixedSafe(row.VALUE / meta.valueDivisor, meta.digits);
+  const prev = toFixedSafe(row.PRE_VALUE / meta.valueDivisor, meta.digits);
+  if (value == null) return { ...meta, error: 'parse-failed' };
+  return {
+    ...meta,
+    value,
+    prev,
+    change: prev == null ? null : toFixedSafe(value - prev, meta.digits),
+    time: row.REPORT_DATE_CH || (row.REPORT_DATE || '').slice(0, 10),
+  };
+}
+
+async function fetchDirectUsMacro(signal) {
+  const list = await Promise.all(
+    DIRECT_USMACRO_META.map((meta) =>
+      fetchDirectUsMacroOne(meta, signal).catch((err) => {
+        if (err && err.isCanceled) throw err;
+        return { ...meta, error: 'fetch-failed' };
+      })
+    )
+  );
+  if (!list.some((it) => it && !it.error)) throw new Error('美国宏观直连失败');
+  return list;
+}
+
+function hasCompleteLocalUsMacro() {
+  const list = state.data && Array.isArray(state.data.usmacro) ? state.data.usmacro : [];
+  return list.length >= DIRECT_USMACRO_META.length && list.every((it) => it && !it.error);
+}
+
+/* ---------- 数据渲染与分阶段合并 ---------- */
 
 /** 数据快照里的全部指标，按板块归组由 item.group 决定 */
 function collectItems(payload) {
@@ -2257,8 +2617,59 @@ function collectItems(payload) {
   ].filter((item) => item && item.code && item.group);
 }
 
+function hasUsableArray(arr) {
+  return Array.isArray(arr) && arr.some((it) => it && !it.error);
+}
+
+function hasUsableFundFlowObj(ff) {
+  if (!ff || typeof ff !== 'object') return false;
+  return ['today', '5d', '10d'].some((r) => {
+    const b = ff[r];
+    return b && Array.isArray(b.inflow) && Array.isArray(b.outflow) && (b.inflow.length > 0 || b.outflow.length > 0);
+  });
+}
+
+function ensureStateData() {
+  if (!state.data) {
+    state.data = {
+      schemaVersion: 1,
+      generatedAt: '',
+      indicesUpdatedAt: '',
+      sourceStatus: {},
+      indices: [],
+      usbond: [],
+      usmacro: [],
+      pce: [],
+      industries: [],
+      fundflow: { today: null, '5d': null, '10d': null },
+    };
+  }
+  if (!state.data.sourceStatus || typeof state.data.sourceStatus !== 'object') {
+    state.data.sourceStatus = {};
+  }
+  if (!state.data.fundflow || typeof state.data.fundflow !== 'object') {
+    state.data.fundflow = { today: null, '5d': null, '10d': null };
+  }
+  return state.data;
+}
+
+/** 将分阶段拿到的新数组安全合并进既有 industries（中证 38 行业与美股费城半导体互不覆盖） */
+function mergeIndustriesParts(existingList, { cnIndustries, usIndustry }) {
+  const existing = Array.isArray(existingList) ? existingList : [];
+  const nextCn = hasUsableArray(cnIndustries)
+    ? cnIndustries
+    : existing.filter((it) => it && it.group === 'cnIndex');
+  const nextUs = hasUsableArray(usIndustry)
+    ? usIndustry
+    : existing.filter((it) => it && it.group === 'usIndustry');
+  return [...nextCn, ...nextUs];
+}
+
 function applyPayload(payload, { fromCache = false, fallbackOnly = false, persist = !fromCache && !fallbackOnly } = {}) {
   if (!payload || !Array.isArray(payload.indices)) throw new Error('数据格式不正确');
+  if (!payload.indicesUpdatedAt && payload.generatedAt && hasUsableArray(payload.indices)) {
+    payload.indicesUpdatedAt = payload.generatedAt;
+  }
   state.data = payload;
   state.fromCache = fromCache;
   state.fallbackOnly = fallbackOnly;
@@ -2269,13 +2680,61 @@ function applyPayload(payload, { fromCache = false, fallbackOnly = false, persis
   renderOverview(payload);
   renderItems(items);
   renderFundFlow();
+  renderTradingDayNotes();
   if (persist) {
     saveCache(payload);
-    pullOrders();
   }
 }
 
-async function fetchJsonWithTimeout(url, { timeoutMs = DATA_FETCH_TIMEOUT_MS, signal } = {}) {
+/** 首次无本地缓存时，仅用同源静态旧快照填充尚未到达的空模块，绝不覆写已实时到达的新数据 */
+function applyColdFallbackMissingOnly(fbPayload, arrivedStages) {
+  if (!fbPayload || !Array.isArray(fbPayload.indices)) return;
+  const data = ensureStateData();
+
+  if (!arrivedStages.has('core') && !hasUsableArray(data.indices)) {
+    data.indices = fbPayload.indices;
+    data.indicesUpdatedAt = fbPayload.indicesUpdatedAt || fbPayload.generatedAt || '';
+    const fbUsInd = (fbPayload.industries || []).filter((it) => it && it.group === 'usIndustry');
+    if (fbUsInd.length) data.industries = mergeIndustriesParts(data.industries, { usIndustry: fbUsInd });
+    renderOverviewIndices(data.indices);
+    upsertGroupCards(['cn', 'global', 'commodity', 'usmacro', 'usIndustry']);
+  }
+  if (!arrivedStages.has('bondsMacro')) {
+    if (!hasUsableArray(data.usbond) && hasUsableArray(fbPayload.usbond)) {
+      data.usbond = fbPayload.usbond;
+      renderOverviewBonds(data.indices, data.usbond);
+      upsertGroupCards(['bond']);
+    }
+    if (!hasUsableArray(data.usmacro) && hasUsableArray(fbPayload.usmacro)) {
+      data.usmacro = fbPayload.usmacro;
+      upsertGroupCards(['usmacro']);
+    }
+  }
+  if (!arrivedStages.has('industries')) {
+    const fbCn = (fbPayload.industries || []).filter((it) => it && it.group === 'cnIndex');
+    if (!data.industries.some((it) => it && it.group === 'cnIndex') && hasUsableArray(fbCn)) {
+      data.industries = mergeIndustriesParts(data.industries, { cnIndustries: fbCn });
+      renderOverviewIndustries(data.industries);
+      upsertGroupCards(['cnIndex']);
+    }
+    if (!hasUsableArray(data.pce) && hasUsableArray(fbPayload.pce)) {
+      data.pce = fbPayload.pce;
+      upsertGroupCards(['usmacro']);
+    }
+  }
+  if (!arrivedStages.has('fundflow') && !hasUsableFundFlowObj(data.fundflow) && hasUsableFundFlowObj(fbPayload.fundflow)) {
+    data.fundflow = fbPayload.fundflow;
+    renderOverviewFundFlow(data.fundflow);
+    renderFundFlow();
+  }
+  if (!data.generatedAt && fbPayload.generatedAt) {
+    data.generatedAt = fbPayload.generatedAt;
+  }
+  state.fallbackOnly = arrivedStages.size === 0;
+  renderTradingDayNotes();
+}
+
+async function fetchJsonWithTimeout(url, { timeoutMs = STAGE_TIMEOUTS_FAST[0], signal } = {}) {
   const controller = new AbortController();
   let timedOut = false;
   const onParentAbort = () => controller.abort();
@@ -2322,38 +2781,272 @@ async function fetchJsonWithTimeout(url, { timeoutMs = DATA_FETCH_TIMEOUT_MS, si
   }
 }
 
-/** 请求服务端实时接口：始终强制刷新，遇弱网偶发抖动自动重试 1 次；绝不静默拿静态旧快照顶替 */
-async function fetchRealtimeWithRetry({ forceAll = false, signal, onRetry } = {}) {
+/** 分域服务端请求：小包短超时、遇单连接 TLS/丢包黑洞自动快速重连，绝不拖垮其他已独立运行的阶段 */
+async function fetchScopeWithRetry(
+  scope,
+  {
+    forceAll = false,
+    extraParams = '',
+    timeouts = STAGE_TIMEOUTS_FAST,
+    retryDelayMs = 300,
+    signal,
+  } = {}
+) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error('当前网络已断开');
   }
 
   let lastErr = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const url = `${DATA_API_URL}?force=${forceAll ? 'all' : '1'}&_=${Date.now()}`;
+  for (let attempt = 0; attempt < timeouts.length; attempt += 1) {
+    const timeoutMs = timeouts[attempt];
+    const url =
+      `${DATA_API_URL}?scope=${encodeURIComponent(scope)}&force=${forceAll ? 'all' : '1'}` +
+      `${extraParams}&_=${Date.now()}`;
     try {
-      const result = await fetchJsonWithTimeout(url, {
-        timeoutMs: DATA_FETCH_TIMEOUT_MS,
-        signal,
-      });
+      const result = await fetchJsonWithTimeout(url, { timeoutMs, signal });
       if (result.refreshHeader === 'failed' || result.cacheHeader === 'STALE') {
-        throw new Error('上游实时数据源刷新失败');
+        throw new Error('上游数据源刷新失败');
       }
       return result;
     } catch (err) {
       if (err && err.isCanceled) throw err;
       lastErr = err;
+      const msg = String((err && err.message) || '');
+      const isTransportErr =
+        msg === '请求超时' || /failed to fetch|load failed|network|reset|timeout/i.test(msg);
+      // 服务端明确返回 5xx 时最多重试 1 次；纯网络/建连超时按完整 timeouts 队列快速切换重连
+      const maxAttempt = isTransportErr ? timeouts.length - 1 : Math.min(1, timeouts.length - 1);
       const canRetry =
-        attempt === 0 &&
+        attempt < maxAttempt &&
         (!signal || !signal.aborted) &&
         !document.hidden &&
         (typeof navigator === 'undefined' || navigator.onLine !== false);
       if (!canRetry) break;
-      if (typeof onRetry === 'function') onRetry();
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
     }
   }
   throw lastErr || new Error('数据刷新失败');
+}
+
+/** 阶段 1：中美国债 + 美国宏观（优先浏览器直连东财数据中心官方 API，异常时自动回退服务端兜底） */
+async function runStageBondsMacro({ manual = false, forceAll = false, signal } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('当前网络已断开');
+  }
+
+  const needMacro =
+    forceAll ||
+    manual ||
+    !hasCompleteLocalUsMacro() ||
+    Date.now() - state.directMacroOkAt >= DIRECT_MACRO_FRESH_MS;
+
+  let bonds = null;
+  let macro = null;
+  let directFailed = false;
+
+  try {
+    const tasks = [
+      fetchDirectUsBond(signal).catch((err) => {
+        if (err && err.isCanceled) throw err;
+        return null;
+      }),
+      needMacro
+        ? fetchDirectUsMacro(signal).catch((err) => {
+            if (err && err.isCanceled) throw err;
+            return null;
+          })
+        : Promise.resolve(state.data && state.data.usmacro ? state.data.usmacro : null),
+    ];
+    const [bRes, mRes] = await Promise.all(tasks);
+    if (hasUsableArray(bRes)) bonds = bRes;
+    else directFailed = true;
+    if (hasUsableArray(mRes)) {
+      macro = mRes;
+      if (needMacro && mRes.length >= DIRECT_USMACRO_META.length && mRes.every((it) => it && !it.error)) {
+        state.directMacroOkAt = Date.now();
+      }
+    } else if (needMacro) {
+      directFailed = true;
+    }
+  } catch (err) {
+    if (err && err.isCanceled) throw err;
+    directFailed = true;
+  }
+
+  // 若直连任一项失败，静默走服务端兜底补齐，保证双保险
+  if (directFailed) {
+    try {
+      const { payload } = await fetchScopeWithRetry('bonds_macro', {
+        forceAll,
+        timeouts: STAGE_TIMEOUTS_FAST,
+        retryDelayMs: 300,
+        signal,
+      });
+      if (!bonds && hasUsableArray(payload.usbond)) bonds = payload.usbond;
+      if (!macro && hasUsableArray(payload.usmacro)) macro = payload.usmacro;
+    } catch (err) {
+      if (err && err.isCanceled) throw err;
+      if (!bonds && !macro) throw err;
+    }
+  }
+
+  if (!bonds && !macro) throw new Error('债券与宏观获取失败');
+
+  const nowIso = new Date().toISOString();
+  const data = ensureStateData();
+  if (bonds) {
+    data.usbond = bonds;
+    data.sourceStatus.usbond = { ok: true, direct: !directFailed };
+  }
+  if (macro) {
+    data.usmacro = macro;
+    data.sourceStatus.usmacro = { ok: true, direct: !directFailed };
+  }
+  data.generatedAt = nowIso;
+  state.fromCache = false;
+  state.fallbackOnly = false;
+
+  renderOverviewBonds(data.indices, data.usbond);
+  upsertGroupCards(['bond', 'usmacro']);
+
+  return { ok: Boolean(bonds), partial: !bonds || (needMacro && !macro), generatedAt: nowIso };
+}
+
+/** 阶段 2：核心实时行情（15 核心指数/外汇/大宗 + 费城半导体），约 4KB */
+async function runStageCore({ forceAll = false, signal } = {}) {
+  const { payload } = await fetchScopeWithRetry('core', {
+    forceAll,
+    timeouts: STAGE_TIMEOUTS_FAST,
+    retryDelayMs: 300,
+    signal,
+  });
+
+  if (!payload || !hasUsableArray(payload.indices)) {
+    throw new Error('核心指数数据无效');
+  }
+  if (payload.sourceStatus && payload.sourceStatus.indices && payload.sourceStatus.indices.ok === false) {
+    throw new Error(payload.sourceStatus.indices.error || '核心指数行情刷新失败');
+  }
+
+  const tsIso = payload.generatedAt || new Date().toISOString();
+  const data = ensureStateData();
+  data.indices = payload.indices;
+  data.indicesUpdatedAt = tsIso;
+  data.generatedAt = tsIso;
+  if (Array.isArray(payload.usIndustry) && hasUsableArray(payload.usIndustry)) {
+    data.industries = mergeIndustriesParts(data.industries, { usIndustry: payload.usIndustry });
+  }
+  data.sourceStatus.indices = (payload.sourceStatus && payload.sourceStatus.indices) || { ok: true };
+  state.fromCache = false;
+  state.fallbackOnly = false;
+
+  renderOverviewIndices(data.indices);
+  upsertGroupCards(['cn', 'global', 'commodity', 'usmacro', 'usIndustry']);
+  renderTradingDayNotes();
+
+  return { ok: true, partial: false, generatedAt: tsIso };
+}
+
+/** 阶段 3：行业板块资金流向（today / 5d / 10d），约 4.2KB */
+async function runStageFundFlow({ forceAll = false, signal } = {}) {
+  const { payload } = await fetchScopeWithRetry('fundflow', {
+    forceAll,
+    timeouts: STAGE_TIMEOUTS_FAST,
+    retryDelayMs: 350,
+    signal,
+  });
+
+  if (!payload || !hasUsableFundFlowObj(payload.fundflow)) {
+    throw new Error('资金流向数据无效');
+  }
+
+  const tsIso = payload.generatedAt || new Date().toISOString();
+  const data = ensureStateData();
+  const nextFf = { ...(data.fundflow || {}) };
+  for (const r of ['today', '5d', '10d']) {
+    const bucket = payload.fundflow[r];
+    if (bucket && Array.isArray(bucket.inflow) && Array.isArray(bucket.outflow) && (bucket.inflow.length > 0 || bucket.outflow.length > 0)) {
+      nextFf[r] = bucket;
+    }
+  }
+  data.fundflow = nextFf;
+  if (payload.sourceStatus && payload.sourceStatus.fundflow) {
+    data.sourceStatus.fundflow = payload.sourceStatus.fundflow;
+  }
+  if (!data.generatedAt || tsIso > data.generatedAt) data.generatedAt = tsIso;
+  state.fromCache = false;
+  state.fallbackOnly = false;
+
+  renderOverviewFundFlow(data.fundflow);
+  renderFundFlow();
+
+  const ffStatus = (payload.sourceStatus && payload.sourceStatus.fundflow) || {};
+  const anySubFailed = ['today', '5d', '10d'].some((r) => ffStatus[r] && ffStatus[r].ok === false);
+  return { ok: true, partial: anySubFailed, generatedAt: tsIso };
+}
+
+/** 阶段 4：中证 38 行业（支持交易日比对免重传 26KB）+ 美国 PCE */
+async function runStageIndustries({ forceAll = false, signal } = {}) {
+  const localCnDate = !forceAll ? getCompleteLocalCnTradeDate(state.data) : '';
+  const useLight = Boolean(localCnDate);
+
+  let result = await fetchScopeWithRetry('industries', {
+    forceAll,
+    extraParams: useLight ? `&indDate=${encodeURIComponent(localCnDate)}` : '',
+    timeouts: useLight ? STAGE_TIMEOUTS_FAST : STAGE_TIMEOUTS_IND_FULL,
+    retryDelayMs: 350,
+    signal,
+  });
+  let payload = result.payload;
+
+  // 防御校验：若服务端判定无变化但本地意外丢失完整 38 项，立即补拉一次全量确保绝不缺失
+  if (payload && payload.cnUnchanged && !getCompleteLocalCnTradeDate(state.data)) {
+    result = await fetchScopeWithRetry('industries', {
+      forceAll,
+      timeouts: STAGE_TIMEOUTS_IND_FULL,
+      retryDelayMs: 350,
+      signal,
+    });
+    payload = result.payload;
+  }
+
+  if (!payload) throw new Error('行业指数响应无效');
+
+  const tsIso = payload.generatedAt || new Date().toISOString();
+  const data = ensureStateData();
+  const indStatus = (payload.sourceStatus && payload.sourceStatus.industries) || { ok: true };
+  const pceStatus = (payload.sourceStatus && payload.sourceStatus.pce) || { ok: true };
+
+  let updatedInd = false;
+  if (!payload.cnUnchanged && hasUsableArray(payload.cnIndustries)) {
+    data.industries = mergeIndustriesParts(data.industries, { cnIndustries: payload.cnIndustries });
+    updatedInd = true;
+  }
+  let updatedPce = false;
+  if (hasUsableArray(payload.pce)) {
+    data.pce = payload.pce;
+    updatedPce = true;
+  }
+
+  data.sourceStatus.industries = indStatus;
+  data.sourceStatus.pce = pceStatus;
+  if (!data.generatedAt || tsIso > data.generatedAt) data.generatedAt = tsIso;
+  state.fromCache = false;
+  state.fallbackOnly = false;
+
+  if (updatedInd) {
+    renderOverviewIndustries(data.industries);
+    upsertGroupCards(['cnIndex']);
+    renderTradingDayNotes();
+  }
+  if (updatedPce) {
+    upsertGroupCards(['usmacro']);
+  }
+
+  if (indStatus.ok === false) {
+    throw new Error(indStatus.error || '中证行业刷新失败');
+  }
+  return { ok: true, partial: pceStatus.ok === false, generatedAt: tsIso };
 }
 
 function stopStayTimer() {
@@ -2365,6 +3058,10 @@ function stopStayTimer() {
 
 function stopBackgroundTimers() {
   stopStayTimer();
+  if (initialSyncTimer) {
+    clearTimeout(initialSyncTimer);
+    initialSyncTimer = null;
+  }
   if (syncPullTimer) {
     clearInterval(syncPullTimer);
     syncPullTimer = null;
@@ -2388,7 +3085,19 @@ function startSyncPull() {
   }, SYNC_PULL_MS);
 }
 
-async function loadData({ reason = 'open', manual = false, forceAll = false } = {}) {
+/** 错峰同步跨设备排序：避免页面刚打开时与行情数据争抢同一条 TLS 连接 */
+function scheduleDeferredOrderSync(delayMs = 2500) {
+  if (initialSyncTimer) clearTimeout(initialSyncTimer);
+  if (document.hidden) return;
+  initialSyncTimer = setTimeout(() => {
+    initialSyncTimer = null;
+    if (!document.hidden) pullOrders();
+  }, delayMs);
+}
+
+const ALL_STAGES = ['bondsMacro', 'core', 'fundflow', 'industries'];
+
+async function loadData({ reason = 'open', manual = false, forceAll = false, onlyStages = null } = {}) {
   if (reason === 'stay10m' && document.hidden) return;
   // 停留 10 分钟触发定时刷新时若用户正在拖拽卡片，顺延 15 秒避免打断手势
   if (reason === 'stay10m' && isDragging) {
@@ -2406,6 +3115,12 @@ async function loadData({ reason = 'open', manual = false, forceAll = false } = 
     }
   }
 
+  const targetStages =
+    Array.isArray(onlyStages) && onlyStages.length
+      ? onlyStages.filter((k) => ALL_STAGES.includes(k))
+      : [...ALL_STAGES];
+  if (!targetStages.length) return;
+
   const seq = ++activeRequestSeq;
   const controller = new AbortController();
   activeFetchController = controller;
@@ -2415,102 +3130,161 @@ async function loadData({ reason = 'open', manual = false, forceAll = false } = 
   state.loading = true;
   state.retrying = false;
   state.lastError = '';
+  state.stagesDone = 0;
+  state.stagesTotal = targetStages.length;
   renderStatus();
 
-  let stayDelay = STAY_REFRESH_MS;
-  try {
-    const { payload } = await fetchRealtimeWithRetry({
-      forceAll,
-      signal: controller.signal,
-      onRetry: () => {
-        if (seq !== activeRequestSeq) return;
-        state.retrying = true;
-        renderStatus();
-      },
-    });
-    if (seq !== activeRequestSeq) return;
-    if (reason === 'stay10m' && isDragging) {
-      stayDelay = 15 * 1000;
-      return;
-    }
+  const arrivedStages = new Set();
+  const stageErrors = new Map();
+  const partialStages = new Set();
+  let latestSuccessIso = '';
+  let coldFallbackTimer = null;
+  let coldFallbackDone = false;
 
-    const indicesFailed =
-      payload.sourceStatus &&
-      payload.sourceStatus.indices &&
-      payload.sourceStatus.indices.ok === false;
-
-    if (indicesFailed) {
-      // 核心指数未刷出新值时绝不伪装成最新时间：仅在首次无数据时渲染其他可用项，并明确提示失败
-      if (!state.data) applyPayload(payload, { fromCache: false, fallbackOnly: false, persist: false });
-      state.statusKind = 'error';
-      state.lastError = '核心指数行情刷新失败';
-      state.lastRefreshOkAt = 0;
-      const oldStamp = getDisplayTimestampIso() ? fmtDisplayTime(getDisplayTimestampIso()) : '';
-      showToast(
-        oldStamp
-          ? `核心行情刷新失败，当前仍显示 ${oldStamp} 数据，可点击刷新重试`
-          : '核心行情刷新失败，请点击刷新重试'
-      );
-      return;
-    }
-
-    applyPayload(payload, { fromCache: false, fallbackOnly: false, persist: true });
-    const failedMods = getFailedModuleNames(payload.sourceStatus);
-    state.lastRefreshOkAt = Date.now();
-
-    if (failedMods.length > 0) {
-      state.statusKind = 'partial';
-      state.lastError = `${failedMods.join('、')}获取失败，已沿用上次数据`;
-      if (manual) {
-        showToast(`已更新至 ${fmtBeijingClockSec(payload.generatedAt)}（${failedMods.join('、')}暂沿用上次）`);
-      }
-    } else {
-      state.statusKind = 'live';
-      state.lastError = '';
-      if (manual) {
-        showToast(`已刷新最新数据 · ${fmtBeijingClockSec(payload.generatedAt)}`);
-      }
-    }
-  } catch (err) {
-    if (seq !== activeRequestSeq || (err && err.isCanceled)) return;
-
-    const errMsg = String((err && err.message) || err || '网络异常');
-    state.statusKind = 'error';
-    state.lastError = errMsg;
-
-    if (state.data) {
-      // 本地已有数据时保留原展示内容，绝不用更旧的静态快照倒退覆盖，同时明确展示失败
-      const oldStamp = getDisplayTimestampIso() ? fmtDisplayTime(getDisplayTimestampIso()) : '';
-      showToast(
-        oldStamp
-          ? `刷新失败（${errMsg}），当前仍展示 ${oldStamp} 数据，点击刷新可重试`
-          : `刷新失败（${errMsg}），请点击刷新重试`
-      );
-    } else {
-      // 首次打开且无任何本地缓存时，借用同源静态快照避免纯白屏，但顶栏仍明确标红「刷新失败」
+  // 首次无本地缓存时，若 2.5 秒后核心与行业仍未回来，先用同源静态旧快照填补白屏（绝不覆盖已到达的实时阶段）
+  if (!state.data && targetStages.length === ALL_STAGES.length) {
+    coldFallbackTimer = setTimeout(async () => {
+      coldFallbackTimer = null;
+      if (seq !== activeRequestSeq || controller.signal.aborted) return;
+      if (arrivedStages.has('core') && arrivedStages.has('industries')) return;
       try {
         const fb = await fetchJsonWithTimeout(`data/latest.json?_=${Date.now()}`, {
           timeoutMs: FALLBACK_FETCH_TIMEOUT_MS,
           signal: controller.signal,
         });
-        if (seq !== activeRequestSeq) return;
-        applyPayload(fb.payload, { fromCache: false, fallbackOnly: true, persist: false });
+        if (seq !== activeRequestSeq || controller.signal.aborted) return;
+        coldFallbackDone = true;
+        applyColdFallbackMissingOnly(fb.payload, arrivedStages);
+      } catch (_) { /* 静态兜底失败不影响正在进行的实时阶段 */ }
+    }, COLD_FALLBACK_DELAY_MS);
+  }
+
+  const runners = {
+    bondsMacro: () => runStageBondsMacro({ manual, forceAll, signal: controller.signal }),
+    core: () => runStageCore({ forceAll, signal: controller.signal }),
+    fundflow: () => runStageFundFlow({ forceAll, signal: controller.signal }),
+    industries: () => runStageIndustries({ forceAll, signal: controller.signal }),
+  };
+
+  let stayDelay = STAY_REFRESH_MS;
+  try {
+    await Promise.all(
+      targetStages.map(async (stageKey) => {
+        try {
+          const res = await runners[stageKey]();
+          if (seq !== activeRequestSeq) return;
+          arrivedStages.add(stageKey);
+          if (res && res.partial) partialStages.add(stageKey);
+          if (res && res.generatedAt && (!latestSuccessIso || res.generatedAt > latestSuccessIso)) {
+            latestSuccessIso = res.generatedAt;
+          }
+          // 任一实时阶段到位即立刻持久化最新合并快照，避免用户秒关丢失已刷出的新数据
+          if (state.data && !state.fallbackOnly) saveCache(state.data);
+        } catch (err) {
+          if (seq !== activeRequestSeq || (err && err.isCanceled)) return;
+          stageErrors.set(stageKey, String((err && err.message) || err || '网络异常'));
+        } finally {
+          if (seq === activeRequestSeq) {
+            state.stagesDone += 1;
+            renderStatus();
+          }
+        }
+      })
+    );
+
+    if (seq !== activeRequestSeq || controller.signal.aborted) return;
+    if (coldFallbackTimer) {
+      clearTimeout(coldFallbackTimer);
+      coldFallbackTimer = null;
+    }
+
+    if (reason === 'stay10m' && isDragging) {
+      stayDelay = 15 * 1000;
+    }
+
+    // 计算合并后的未更新阶段集合（局部重试时保留之前尚未修复的其他失败阶段）
+    const prevUnresolved =
+      onlyStages && Array.isArray(state.failedStages)
+        ? state.failedStages.filter((k) => !targetStages.includes(k))
+        : [];
+    const currentFailed = [...stageErrors.keys()];
+    const allFailed = [...new Set([...prevUnresolved, ...currentFailed])];
+    const allPartial = [...new Set([...allFailed, ...partialStages])];
+
+    if (arrivedStages.size === 0) {
+      // 本轮所有目标阶段均失败
+      state.failedStages = allFailed.length ? allFailed : targetStages;
+      state.statusKind = 'error';
+      const firstErr = [...stageErrors.values()][0] || '网络异常';
+      state.lastError = firstErr;
+
+      if (state.data) {
+        const oldStamp = getDisplayTimestampIso() ? fmtDisplayTime(getDisplayTimestampIso()) : '';
         showToast(
-          `实时刷新失败（${errMsg}），暂展示 ${fmtDisplayTime(fb.payload.generatedAt)} 静态旧快照，请点击刷新重试`
+          oldStamp
+            ? `刷新失败（${firstErr}），当前仍展示 ${oldStamp} 数据，点击可重试`
+            : `刷新失败（${firstErr}），请点击刷新重试`
         );
-      } catch (_) {
-        if (seq !== activeRequestSeq) return;
-        clearSkeletons();
-        showToast(`刷新失败（${errMsg}），请检查网络后点击刷新重试`);
+      } else if (!coldFallbackDone) {
+        try {
+          const fb = await fetchJsonWithTimeout(`data/latest.json?_=${Date.now()}`, {
+            timeoutMs: FALLBACK_FETCH_TIMEOUT_MS,
+            signal: controller.signal,
+          });
+          if (seq !== activeRequestSeq) return;
+          applyPayload(fb.payload, { fromCache: false, fallbackOnly: true, persist: false });
+          showToast(
+            `实时刷新失败（${firstErr}），暂展示 ${fmtDisplayTime(fb.payload.generatedAt)} 静态旧快照，请点击重试`
+          );
+        } catch (_) {
+          if (seq !== activeRequestSeq) return;
+          clearSkeletons();
+          showToast(`刷新失败（${firstErr}），请检查网络后点击刷新重试`);
+        }
+      }
+      return;
+    }
+
+    // 至少有阶段实时成功：清理残留骨架屏并持久化合并数据
+    clearSkeletons();
+    if (state.data) saveCache(state.data);
+
+    if (allPartial.length > 0) {
+      state.failedStages = allPartial;
+      state.statusKind = 'partial';
+      const failNames = allPartial.map((k) => (STAGE_LABELS[k] ? STAGE_LABELS[k].full : k));
+      state.lastError = `${failNames.join('、')}未更新，已沿用上次数据`;
+      if (!allFailed.includes('core')) state.lastRefreshOkAt = Date.now();
+      if (manual) {
+        const stampSec = latestSuccessIso ? fmtBeijingClockSec(latestSuccessIso) : '';
+        showToast(
+          stampSec
+            ? `已更新至 ${stampSec}（${failNames.join('、')}未更新，点击状态栏可单独重试）`
+            : `${failNames.join('、')}未更新，点击状态栏可单独重试`
+        );
+      }
+    } else {
+      state.failedStages = [];
+      state.statusKind = 'live';
+      state.lastError = '';
+      state.lastRefreshOkAt = Date.now();
+      if (manual) {
+        const stampSec = latestSuccessIso ? fmtBeijingClockSec(latestSuccessIso) : fmtBeijingClockSec(new Date().toISOString());
+        showToast(`已刷新最新数据 · ${stampSec}`);
       }
     }
   } finally {
+    if (coldFallbackTimer) clearTimeout(coldFallbackTimer);
     if (seq === activeRequestSeq) {
       state.loading = false;
       state.retrying = false;
       if (activeFetchController === controller) activeFetchController = null;
       renderStatus();
       scheduleStayRefresh(stayDelay);
+      // 首轮行情刷完后再同步跨设备排序，零连接争抢
+      if (reason === 'open' || reason === 'resume') {
+        scheduleDeferredOrderSync(300);
+      }
     }
   }
 }
@@ -2559,7 +3333,6 @@ function handleBecameVisible() {
     return;
   }
   checkAppVersionUpdate({ force: true });
-  pullOrders();
   startSyncPull();
 
   if (state.loading) {
@@ -2580,6 +3353,7 @@ function handleBecameVisible() {
   if (needImmediate) {
     loadData({ reason: 'resume' });
   } else {
+    scheduleDeferredOrderSync(600);
     const elapsed = Date.now() - state.lastRefreshOkAt;
     scheduleStayRefresh(Math.max(1000, STAY_REFRESH_MS - elapsed));
   }
@@ -2601,7 +3375,6 @@ if (cached) {
 if (!document.hidden) {
   checkAppVersionUpdate({ force: true });
   loadData({ reason: 'open' });
-  pullOrders();
   startSyncPull();
 } else {
   renderStatus();
@@ -2612,19 +3385,23 @@ refreshBtn.addEventListener('click', () => {
   loadData({ reason: 'manual', manual: true });
 });
 
-// 刷新失败或部分未更新时，点击状态栏胶囊也可直接触发重试（手机端触控更顺手）
-dataStatusEl.addEventListener('click', () => {
+function triggerStatusRetry() {
   if (state.loading) return;
-  if (state.statusKind === 'error' || state.statusKind === 'partial') {
+  if (state.statusKind === 'partial' && state.failedStages && state.failedStages.length > 0) {
+    loadData({ reason: 'manual', manual: true, onlyStages: [...state.failedStages] });
+  } else if (state.statusKind === 'error' || state.statusKind === 'partial') {
     loadData({ reason: 'manual', manual: true });
   }
-});
+}
+
+// 刷新失败或部分未更新时，点击状态栏胶囊可精准重试未更新模块（手机端触控更顺手）
+dataStatusEl.addEventListener('click', triggerStatusRetry);
 dataStatusEl.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
   if (state.loading) return;
   if (state.statusKind === 'error' || state.statusKind === 'partial') {
     e.preventDefault();
-    loadData({ reason: 'manual', manual: true });
+    triggerStatusRetry();
   }
 });
 

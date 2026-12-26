@@ -22,20 +22,37 @@ import uspceMod from '../../../lib/uspce.js';
 import industriesMod from '../../../lib/industries.js';
 import fundflowMod from '../../../lib/fundflow.js';
 
-const { fetchIndices } = indicesMod;
+const { fetchSinaBatch, INDEX_META } = indicesMod;
 const { fetchIndexBars, computePerfMap, attachIndexPerf, PERF_TARGETS } = indexPerfMod;
 const { fetchUsBond } = usbondMod;
 const { fetchUsMacro, MACRO_META } = usmacroMod;
 const { fetchUsPce, PCE_META } = uspceMod;
-const { fetchIndustries, INDUSTRY_META } = industriesMod;
+const {
+  fetchCnIndustries,
+  getCompleteCnTradeDate,
+  INDUSTRY_META,
+  CN_INDEX_META,
+  US_INDUSTRY_META,
+} = industriesMod;
 const { fetchFundFlow } = fundflowMod;
 
 const VALID_INDUSTRY_CODES = new Set(INDUSTRY_META.map((m) => m.code));
+const VALID_CN_CODES = new Set(CN_INDEX_META.map((m) => m.code));
+const US_IND_CODES = new Set(US_INDUSTRY_META.map((m) => m.code));
+const CORE_SINA_META = [...INDEX_META, ...US_INDUSTRY_META];
 const PERF_CODES = PERF_TARGETS.map((t) => t.code);
 const FF_RANGES = ['today', '5d', '10d'];
 
 const SNAPSHOT_KEY = 'snapshot:latest:v1';
 const INDEX_BARS_KEY = 'indexbars:latest:v1';
+const MOD_KEYS = {
+  core: 'mod:core:v1',
+  fundflow: 'mod:fundflow:v1',
+  industries: 'mod:industries:v1',
+  pce: 'mod:pce:v1',
+  usbond: 'mod:usbond:v1',
+  usmacro: 'mod:usmacro:v1',
+};
 const TTL_MS = 10 * 60 * 1000;
 const FORCE_COOLDOWN_MS = 3 * 1000;
 const LOW_FREQ_TTL_MS = 60 * 60 * 1000;
@@ -45,13 +62,21 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
-  'Access-Control-Expose-Headers': 'X-EconRadar-Cache, X-EconRadar-Age, X-EconRadar-Refresh',
+  'Access-Control-Expose-Headers': 'X-EconRadar-Cache, X-EconRadar-Age, X-EconRadar-Refresh, X-EconRadar-Scope',
   'Cache-Control': 'no-store',
 };
 
 /** 同实例纯数据内存缓存：吸收 KV 最终一致性窗口（严禁缓存跨请求 Promise，防 Cloudflare 请求隔离 502） */
 let memSnapshot = null;
 let memIndexBars = null;
+const memModules = {
+  core: null,
+  fundflow: null,
+  industries: null,
+  pce: null,
+  usbond: null,
+  usmacro: null,
+};
 
 function beijingStamp(ms) {
   const d = new Date(ms + 8 * 3600 * 1000);
@@ -242,6 +267,126 @@ function persistKv(env, waitUntil, key, value) {
   return task;
 }
 
+function parseModuleEntry(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (parsed && typeof parsed === 'object' && typeof parsed.updatedAt === 'number') {
+      return parsed;
+    }
+  } catch (_) { /* 忽略损坏缓存 */ }
+  return null;
+}
+
+async function readModuleCache(env, name) {
+  const key = MOD_KEYS[name];
+  if (!key) return null;
+  let kvEntry = null;
+  if (env && env.ORDER_KV) {
+    try {
+      kvEntry = parseModuleEntry(await env.ORDER_KV.get(key));
+    } catch (_) { /* KV 偶发异常时回退内存 */ }
+  }
+  const mem = memModules[name];
+  const best = kvEntry && (!mem || kvEntry.updatedAt > mem.updatedAt) ? kvEntry : mem;
+  if (best) memModules[name] = best;
+  return best || null;
+}
+
+function writeModuleCache(env, waitUntil, name, entry) {
+  const key = MOD_KEYS[name];
+  if (!key) return Promise.resolve();
+  memModules[name] = entry;
+  return persistKv(env, waitUntil, key, entry);
+}
+
+/** 一次新浪请求同时拉取 15 只核心指数与费城半导体，拆分并各自兜底 */
+async function collectCoreSina(prevIndices, prevUsIndustry, { totalBudgetMs = 8500, firstAttemptMs = 5000 } = {}) {
+  const startedAt = Date.now();
+  let lastError = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const elapsed = Date.now() - startedAt;
+    const remaining = totalBudgetMs - elapsed;
+    if (remaining < 1800) break;
+
+    const attemptBudget = attempt === 0 ? Math.min(firstAttemptMs, remaining) : remaining;
+    try {
+      const all = await runWithDeadline(() => fetchSinaBatch(CORE_SINA_META), attemptBudget, 'indices');
+      const freshIndices = all.filter((it) => it && !US_IND_CODES.has(it.code));
+      const freshUsInd = all.filter((it) => it && US_IND_CODES.has(it.code));
+      if (hasUsableData(freshIndices)) {
+        return {
+          indices: mergeArrayFallback(freshIndices, prevIndices),
+          usIndustry: mergeArrayFallback(freshUsInd, prevUsIndustry),
+          status: { ok: true, ms: Date.now() - startedAt },
+        };
+      }
+      throw new Error('empty result');
+    } catch (err) {
+      lastError = err;
+      const leftAfter = totalBudgetMs - (Date.now() - startedAt);
+      if (attempt === 0 && leftAfter >= 2200) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      } else {
+        break;
+      }
+    }
+  }
+
+  const message = String((lastError && lastError.message) || lastError);
+  const hasPrev = hasUsableData(prevIndices);
+  return {
+    indices: hasPrev ? prevIndices : Array.isArray(prevIndices) ? prevIndices : [],
+    usIndustry: Array.isArray(prevUsIndustry) ? prevUsIndustry : [],
+    status: { ok: false, stale: hasPrev, ms: Date.now() - startedAt, error: message },
+  };
+}
+
+/** 中证 38 行业抓取：支持终态 0ms 复用，失败时如实标记 stale 不伪装成功 */
+async function collectCnIndustriesSource(prevCn, { totalBudgetMs = 9000, firstAttemptMs = 6000 } = {}) {
+  const startedAt = Date.now();
+  let lastError = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const elapsed = Date.now() - startedAt;
+    const remaining = totalBudgetMs - elapsed;
+    if (remaining < 1800) break;
+
+    const attemptBudget = attempt === 0 ? Math.min(firstAttemptMs, remaining) : remaining;
+    try {
+      const res = await runWithDeadline(() => fetchCnIndustries(prevCn), attemptBudget, 'industries');
+      if (res && hasUsableData(res.items)) {
+        const merged = mergeArrayFallback(res.items, prevCn);
+        return {
+          value: merged,
+          reused: Boolean(res.reused),
+          tradeDate: getCompleteCnTradeDate(merged),
+          status: { ok: true, cached: Boolean(res.reused), ms: Date.now() - startedAt },
+        };
+      }
+      throw new Error('empty result');
+    } catch (err) {
+      lastError = err;
+      const leftAfter = totalBudgetMs - (Date.now() - startedAt);
+      if (attempt === 0 && leftAfter >= 2200) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      } else {
+        break;
+      }
+    }
+  }
+
+  const message = String((lastError && lastError.message) || lastError);
+  const hasPrev = hasUsableData(prevCn);
+  return {
+    value: hasPrev ? prevCn : [],
+    reused: false,
+    tradeDate: hasPrev ? getCompleteCnTradeDate(prevCn) : '',
+    status: { ok: false, stale: hasPrev, ms: Date.now() - startedAt, error: message },
+  };
+}
+
 function canReuseLowFreq(previous, key, expectedCount, nowMs, forceAll) {
   if (forceAll || !previous) return false;
   if (!isCompleteArray(previous[key], expectedCount)) return false;
@@ -259,7 +404,9 @@ async function refreshSnapshot(previous, env, { forceAll = false, waitUntil } = 
   const prevIndustries =
     previous && Array.isArray(previous.industries)
       ? previous.industries.filter((it) => it && VALID_INDUSTRY_CODES.has(it.code))
-      : null;
+      : [];
+  const prevCnIndustries = prevIndustries.filter((it) => VALID_CN_CODES.has(it.code));
+  const prevUsIndustries = prevIndustries.filter((it) => US_IND_CODES.has(it.code));
   // 兼容旧快照：历史上中债存放在 previous.indices，切换统一曲线后并入 usbond 兜底池
   const prevBonds = [
     ...((previous && Array.isArray(previous.usbond) ? previous.usbond : [])),
@@ -274,14 +421,14 @@ async function refreshSnapshot(previous, env, { forceAll = false, waitUntil } = 
   const reusePce = canReuseLowFreq(previous, 'pce', PCE_META.length, startMs, forceAll);
   const cachedBarsEntry = forceAll ? null : await readCachedIndexBars(env, startMs);
 
-  const [indices, indexBarsResult, usbond, usmacro, pce, industries, ffToday, ff5d, ff10d] = await Promise.all([
-    collectSource('indices', fetchIndices, previous && previous.indices, {
-      totalBudgetMs: 9000,
-      firstAttemptMs: 5500,
+  const [coreSina, indexBarsResult, usbond, usmacro, pce, cnIndustries, ffToday, ff5d, ff10d] = await Promise.all([
+    collectCoreSina(previous && previous.indices, prevUsIndustries, {
+      totalBudgetMs: 8500,
+      firstAttemptMs: 5000,
     }),
     cachedBarsEntry
       ? Promise.resolve({ bars: cachedBarsEntry.bars, refreshed: false })
-      : runWithDeadline(fetchIndexBars, 7000, 'indexBars')
+      : runWithDeadline(fetchIndexBars, 6500, 'indexBars')
           .then((bars) => ({ bars: bars || {}, refreshed: true }))
           .catch(() => ({ bars: (memIndexBars && memIndexBars.bars) || {}, refreshed: false })),
     collectSource('usbond', fetchUsBond, prevBonds.length ? prevBonds : null, {
@@ -300,30 +447,30 @@ async function refreshSnapshot(previous, env, { forceAll = false, waitUntil } = 
           totalBudgetMs: 7500,
           firstAttemptMs: 5000,
         }),
-    collectSource('industries', () => fetchIndustries(prevIndustries), prevIndustries, {
+    collectCnIndustriesSource(prevCnIndustries, {
       totalBudgetMs: 9000,
       firstAttemptMs: 6000,
     }),
     collectSource('fundflow.today', () => fetchFundFlow('today'), prevFf.today, {
-      totalBudgetMs: 9000,
-      firstAttemptMs: 6000,
+      totalBudgetMs: 8500,
+      firstAttemptMs: 5500,
     }),
     collectSource('fundflow.5d', () => fetchFundFlow('5d'), prevFf['5d'], {
-      totalBudgetMs: 9000,
-      firstAttemptMs: 6000,
+      totalBudgetMs: 8500,
+      firstAttemptMs: 5500,
     }),
     collectSource('fundflow.10d', () => fetchFundFlow('10d'), prevFf['10d'], {
-      totalBudgetMs: 9000,
-      firstAttemptMs: 6000,
+      totalBudgetMs: 8500,
+      firstAttemptMs: 5500,
     }),
   ]);
 
   const sourceStatus = {
-    indices: indices.status,
+    indices: coreSina.status,
     usbond: usbond.status,
     usmacro: usmacro.status,
     pce: pce.status,
-    industries: industries.status,
+    industries: cnIndustries.status,
     fundflow: {
       today: ffToday.status,
       '5d': ff5d.status,
@@ -331,10 +478,9 @@ async function refreshSnapshot(previous, env, { forceAll = false, waitUntil } = 
     },
   };
 
-  // 严格统计本次实时源真实抓取结果（排除内部自带旧值回退的 industries，防止全网中断时被旧行业快照伪装成功）：
-  // 所有实时直连源全军覆没时，绝不更新时间戳或写入 KV，直接抛错让前端明确展示「刷新失败」
+  // 严格统计本次实时源真实抓取结果：所有实时直连源全军覆没时，绝不更新时间戳或写入 KV
   const liveStatuses = [
-    indices.status,
+    coreSina.status,
     usbond.status,
     ffToday.status,
     ff5d.status,
@@ -359,9 +505,17 @@ async function refreshSnapshot(previous, env, { forceAll = false, waitUntil } = 
     await persistKv(env, waitUntil, INDEX_BARS_KEY, barEntry);
   }
 
-  const rawIndices = indices.value || [];
+  const rawIndices = coreSina.indices || [];
   const perfMap = computePerfMap(indexBars, rawIndices);
   const enrichedIndices = attachIndexPerf(rawIndices, perfMap, previous && previous.indices);
+
+  // 按 INDUSTRY_META 固定顺序合并中证 38 行业与费城半导体
+  const indByCode = new Map(
+    [...(cnIndustries.value || []), ...(coreSina.usIndustry || [])]
+      .filter((it) => it && it.code)
+      .map((it) => [it.code, it])
+  );
+  const mergedIndustries = INDUSTRY_META.map((meta) => indByCode.get(meta.code) || { ...meta, error: 'no-data' });
 
   const metaFetchedAt = {
     usmacro:
@@ -378,7 +532,7 @@ async function refreshSnapshot(previous, env, { forceAll = false, waitUntil } = 
     schemaVersion: 1,
     generatedAt: new Date(nowMs).toISOString(),
     generatedAtBeijing: beijingStamp(nowMs),
-    indicesUpdatedAt: indices.status.ok
+    indicesUpdatedAt: coreSina.status.ok
       ? new Date(nowMs).toISOString()
       : (previous && (previous.indicesUpdatedAt || previous.generatedAt)) || null,
     metaFetchedAt,
@@ -387,7 +541,7 @@ async function refreshSnapshot(previous, env, { forceAll = false, waitUntil } = 
     usbond: usbond.value || [],
     usmacro: usmacro.value || [],
     pce: pce.value || [],
-    industries: industries.value || [],
+    industries: mergedIndustries,
     fundflow: {
       today: ffToday.value,
       '5d': ff5d.value,
@@ -413,7 +567,7 @@ async function refreshSnapshot(previous, env, { forceAll = false, waitUntil } = 
 
 function jsonResponse(
   payload,
-  { status = 200, cacheState = 'MISS', refreshState = 'ok', ageSec = 0 } = {}
+  { status = 200, cacheState = 'MISS', refreshState = 'ok', ageSec = 0, scope = 'all' } = {}
 ) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -423,6 +577,7 @@ function jsonResponse(
       'X-EconRadar-Cache': cacheState,
       'X-EconRadar-Refresh': refreshState,
       'X-EconRadar-Age': String(Math.max(0, Math.round(ageSec))),
+      'X-EconRadar-Scope': scope,
     },
   });
 }
@@ -447,11 +602,486 @@ function hasFailedSource(snapshot) {
   return false;
 }
 
+function isModuleFresh(entry, ttlMs, nowMs) {
+  if (!entry || typeof entry.updatedAt !== 'number') return false;
+  const age = nowMs - entry.updatedAt;
+  return Number.isFinite(age) && age >= 0 && age < ttlMs;
+}
+
+/** 分域 1：核心实时行情（15 核心指数/外汇/大宗 + 费城半导体 + 周/月联动涨跌幅），仅 ~3.8KB */
+async function handleScopeCore({ env, waitUntil, force, forceAll }) {
+  const nowMs = Date.now();
+  let cached = await readModuleCache(env, 'core');
+  if (!cached) {
+    const snap = await readCachedSnapshot(env);
+    if (snap && Array.isArray(snap.indices)) {
+      cached = {
+        updatedAt: Date.parse(snap.indicesUpdatedAt || snap.generatedAt) || 0,
+        indices: snap.indices,
+        usIndustry: Array.isArray(snap.industries)
+          ? snap.industries.filter((it) => it && US_IND_CODES.has(it.code))
+          : [],
+        sourceStatus: { indices: (snap.sourceStatus && snap.sourceStatus.indices) || { ok: true } },
+      };
+    }
+  }
+
+  const ageMs = cached ? nowMs - cached.updatedAt : Infinity;
+  const prevFailed = cached ? hasFailedSource(cached) : false;
+
+  if (!force && cached && isModuleFresh(cached, TTL_MS, nowMs)) {
+    const iso = new Date(cached.updatedAt).toISOString();
+    return jsonResponse(
+      {
+        schemaVersion: 1,
+        scope: 'core',
+        generatedAt: iso,
+        generatedAtBeijing: beijingStamp(cached.updatedAt),
+        indices: cached.indices,
+        usIndustry: cached.usIndustry || [],
+        sourceStatus: cached.sourceStatus || { indices: { ok: true, cached: true } },
+      },
+      { cacheState: 'HIT', refreshState: prevFailed ? 'partial' : 'hit', ageSec: ageMs / 1000, scope: 'core' }
+    );
+  }
+
+  const cooldownMs = forceAll || prevFailed ? 0 : FORCE_COOLDOWN_MS;
+  if (force && cooldownMs > 0 && cached && isModuleFresh(cached, cooldownMs, nowMs)) {
+    const iso = new Date(cached.updatedAt).toISOString();
+    return jsonResponse(
+      {
+        schemaVersion: 1,
+        scope: 'core',
+        generatedAt: iso,
+        generatedAtBeijing: beijingStamp(cached.updatedAt),
+        indices: cached.indices,
+        usIndustry: cached.usIndustry || [],
+        sourceStatus: cached.sourceStatus || { indices: { ok: true, cached: true } },
+      },
+      { cacheState: 'COOLDOWN', refreshState: 'cooldown', ageSec: ageMs / 1000, scope: 'core' }
+    );
+  }
+
+  const cachedBarsEntry = forceAll ? null : await readCachedIndexBars(env, nowMs);
+  const [coreSina, indexBarsResult] = await Promise.all([
+    collectCoreSina(cached && cached.indices, cached && cached.usIndustry, {
+      totalBudgetMs: 7500,
+      firstAttemptMs: 4500,
+    }),
+    cachedBarsEntry
+      ? Promise.resolve({ bars: cachedBarsEntry.bars, refreshed: false })
+      : runWithDeadline(fetchIndexBars, 5500, 'indexBars')
+          .then((bars) => ({ bars: bars || {}, refreshed: true }))
+          .catch(() => ({ bars: (memIndexBars && memIndexBars.bars) || {}, refreshed: false })),
+  ]);
+
+  if (!coreSina.status.ok) {
+    if (force || !cached || !hasUsableData(cached.indices)) {
+      return jsonResponse(
+        {
+          scope: 'core',
+          error: coreSina.status.error || '核心指数行情刷新失败',
+          sourceStatus: { indices: coreSina.status },
+          lastSuccessAt: cached && cached.updatedAt ? new Date(cached.updatedAt).toISOString() : null,
+        },
+        { status: 502, cacheState: 'ERROR', refreshState: 'failed', ageSec: 0, scope: 'core' }
+      );
+    }
+    const iso = new Date(cached.updatedAt).toISOString();
+    return jsonResponse(
+      {
+        schemaVersion: 1,
+        scope: 'core',
+        generatedAt: iso,
+        generatedAtBeijing: beijingStamp(cached.updatedAt),
+        indices: cached.indices,
+        usIndustry: cached.usIndustry || [],
+        sourceStatus: { indices: coreSina.status },
+      },
+      { cacheState: 'STALE', refreshState: 'failed', ageSec: ageMs / 1000, scope: 'core' }
+    );
+  }
+
+  const finishMs = Date.now();
+  const indexBars = (indexBarsResult && indexBarsResult.bars) || {};
+  if (
+    indexBarsResult &&
+    indexBarsResult.refreshed &&
+    Object.keys(indexBars).length >= Math.min(PERF_CODES.length, 6)
+  ) {
+    const barEntry = { fetchedAt: finishMs, beijingDate: beijingDateOf(finishMs), bars: indexBars };
+    memIndexBars = barEntry;
+    await persistKv(env, waitUntil, INDEX_BARS_KEY, barEntry);
+  }
+
+  const perfMap = computePerfMap(indexBars, coreSina.indices);
+  const enrichedIndices = attachIndexPerf(coreSina.indices, perfMap, cached && cached.indices);
+  const sourceStatus = { indices: coreSina.status };
+  const entry = {
+    updatedAt: finishMs,
+    indices: enrichedIndices,
+    usIndustry: coreSina.usIndustry || [],
+    sourceStatus,
+  };
+  await writeModuleCache(env, waitUntil, 'core', entry);
+
+  return jsonResponse(
+    {
+      schemaVersion: 1,
+      scope: 'core',
+      generatedAt: new Date(finishMs).toISOString(),
+      generatedAtBeijing: beijingStamp(finishMs),
+      indices: entry.indices,
+      usIndustry: entry.usIndustry,
+      sourceStatus,
+    },
+    { cacheState: force ? 'FORCE' : 'MISS', refreshState: 'ok', ageSec: 0, scope: 'core' }
+  );
+}
+
+/** 分域 2：行业板块资金流向（today / 5d / 10d），仅 ~3.5KB */
+async function handleScopeFundFlow({ env, waitUntil, force, forceAll }) {
+  const nowMs = Date.now();
+  let cached = await readModuleCache(env, 'fundflow');
+  if (!cached) {
+    const snap = await readCachedSnapshot(env);
+    if (snap && snap.fundflow) {
+      cached = {
+        updatedAt: Date.parse(snap.generatedAt) || 0,
+        fundflow: snap.fundflow,
+        sourceStatus: { fundflow: (snap.sourceStatus && snap.sourceStatus.fundflow) || {} },
+      };
+    }
+  }
+
+  const ageMs = cached ? nowMs - cached.updatedAt : Infinity;
+  const prevFailed = cached ? hasFailedSource(cached) : false;
+
+  if (!force && cached && isModuleFresh(cached, TTL_MS, nowMs)) {
+    const iso = new Date(cached.updatedAt).toISOString();
+    return jsonResponse(
+      {
+        schemaVersion: 1,
+        scope: 'fundflow',
+        generatedAt: iso,
+        generatedAtBeijing: beijingStamp(cached.updatedAt),
+        fundflow: cached.fundflow,
+        sourceStatus: cached.sourceStatus || { fundflow: {} },
+      },
+      { cacheState: 'HIT', refreshState: prevFailed ? 'partial' : 'hit', ageSec: ageMs / 1000, scope: 'fundflow' }
+    );
+  }
+
+  const cooldownMs = forceAll || prevFailed ? 0 : FORCE_COOLDOWN_MS;
+  if (force && cooldownMs > 0 && cached && isModuleFresh(cached, cooldownMs, nowMs)) {
+    const iso = new Date(cached.updatedAt).toISOString();
+    return jsonResponse(
+      {
+        schemaVersion: 1,
+        scope: 'fundflow',
+        generatedAt: iso,
+        generatedAtBeijing: beijingStamp(cached.updatedAt),
+        fundflow: cached.fundflow,
+        sourceStatus: cached.sourceStatus || { fundflow: {} },
+      },
+      { cacheState: 'COOLDOWN', refreshState: 'cooldown', ageSec: ageMs / 1000, scope: 'fundflow' }
+    );
+  }
+
+  const prevFf = (cached && cached.fundflow) || {};
+  const [ffToday, ff5d, ff10d] = await Promise.all([
+    collectSource('fundflow.today', () => fetchFundFlow('today'), prevFf.today, {
+      totalBudgetMs: 8000,
+      firstAttemptMs: 5000,
+    }),
+    collectSource('fundflow.5d', () => fetchFundFlow('5d'), prevFf['5d'], {
+      totalBudgetMs: 8000,
+      firstAttemptMs: 5000,
+    }),
+    collectSource('fundflow.10d', () => fetchFundFlow('10d'), prevFf['10d'], {
+      totalBudgetMs: 8000,
+      firstAttemptMs: 5000,
+    }),
+  ]);
+
+  const sourceStatus = {
+    fundflow: {
+      today: ffToday.status,
+      '5d': ff5d.status,
+      '10d': ff10d.status,
+    },
+  };
+  const anyLive = [ffToday.status, ff5d.status, ff10d.status].some((s) => s.ok === true);
+  if (!anyLive) {
+    if (force || !cached || !FF_RANGES.some((r) => hasUsableData(prevFf[r]))) {
+      return jsonResponse(
+        {
+          scope: 'fundflow',
+          error: '板块资金流向刷新失败',
+          sourceStatus,
+          lastSuccessAt: cached && cached.updatedAt ? new Date(cached.updatedAt).toISOString() : null,
+        },
+        { status: 502, cacheState: 'ERROR', refreshState: 'failed', ageSec: 0, scope: 'fundflow' }
+      );
+    }
+    const iso = new Date(cached.updatedAt).toISOString();
+    return jsonResponse(
+      {
+        schemaVersion: 1,
+        scope: 'fundflow',
+        generatedAt: iso,
+        generatedAtBeijing: beijingStamp(cached.updatedAt),
+        fundflow: prevFf,
+        sourceStatus,
+      },
+      { cacheState: 'STALE', refreshState: 'failed', ageSec: ageMs / 1000, scope: 'fundflow' }
+    );
+  }
+
+  const finishMs = Date.now();
+  const entry = {
+    updatedAt: finishMs,
+    fundflow: {
+      today: ffToday.value,
+      '5d': ff5d.value,
+      '10d': ff10d.value,
+    },
+    sourceStatus,
+  };
+  await writeModuleCache(env, waitUntil, 'fundflow', entry);
+
+  return jsonResponse(
+    {
+      schemaVersion: 1,
+      scope: 'fundflow',
+      generatedAt: new Date(finishMs).toISOString(),
+      generatedAtBeijing: beijingStamp(finishMs),
+      fundflow: entry.fundflow,
+      sourceStatus,
+    },
+    {
+      cacheState: force ? 'FORCE' : 'MISS',
+      refreshState: hasFailedSource(entry) ? 'partial' : 'ok',
+      ageSec: 0,
+      scope: 'fundflow',
+    }
+  );
+}
+
+/** 分域 3：中证 38 行业（支持 indDate 交易日比对免重传 26KB）+ 美国 PCE（60 分钟低频复用） */
+async function handleScopeIndustries({ request, env, waitUntil, force, forceAll }) {
+  const url = new URL(request.url);
+  const reqIndDate = (url.searchParams.get('indDate') || '').trim();
+  const nowMs = Date.now();
+
+  let [cachedInd, cachedPce] = await Promise.all([
+    readModuleCache(env, 'industries'),
+    readModuleCache(env, 'pce'),
+  ]);
+  if (!cachedInd || !cachedPce) {
+    const snap = await readCachedSnapshot(env);
+    if (snap) {
+      if (!cachedInd && Array.isArray(snap.industries)) {
+        const cnOnly = snap.industries.filter((it) => it && VALID_CN_CODES.has(it.code));
+        if (cnOnly.length) {
+          cachedInd = {
+            updatedAt: Date.parse(snap.generatedAt) || 0,
+            items: cnOnly,
+            tradeDate: getCompleteCnTradeDate(cnOnly),
+          };
+        }
+      }
+      if (!cachedPce && Array.isArray(snap.pce) && snap.pce.length) {
+        const pceAt =
+          (snap.metaFetchedAt && typeof snap.metaFetchedAt.pce === 'number' && snap.metaFetchedAt.pce) ||
+          Date.parse(snap.generatedAt) ||
+          0;
+        cachedPce = { updatedAt: pceAt, items: snap.pce };
+      }
+    }
+  }
+
+  const prevCn = cachedInd && Array.isArray(cachedInd.items) ? cachedInd.items : [];
+  const prevPce = cachedPce && Array.isArray(cachedPce.items) ? cachedPce.items : [];
+  const reusePce =
+    !forceAll &&
+    cachedPce &&
+    isCompleteArray(prevPce, PCE_META.length) &&
+    isModuleFresh(cachedPce, LOW_FREQ_TTL_MS, nowMs);
+
+  const [cnRes, pceRes] = await Promise.all([
+    collectCnIndustriesSource(prevCn, { totalBudgetMs: 14000, firstAttemptMs: 9500 }),
+    reusePce
+      ? Promise.resolve({ value: prevPce, status: { ok: true, cached: true, ms: 0 } })
+      : collectSource('pce', fetchUsPce, prevPce.length ? prevPce : null, {
+          totalBudgetMs: 8500,
+          firstAttemptMs: 5500,
+        }),
+  ]);
+
+  const sourceStatus = {
+    industries: cnRes.status,
+    pce: pceRes.status,
+  };
+
+  if (!cnRes.status.ok && !pceRes.status.ok && (force || !hasUsableData(cnRes.value))) {
+    return jsonResponse(
+      {
+        scope: 'industries',
+        error: cnRes.status.error || '行业指数刷新失败',
+        sourceStatus,
+      },
+      { status: 502, cacheState: 'ERROR', refreshState: 'failed', ageSec: 0, scope: 'industries' }
+    );
+  }
+
+  const finishMs = Date.now();
+  const cnTradeDate = cnRes.tradeDate || '';
+
+  if (cnRes.status.ok && (!cnRes.reused || !cachedInd || !memModules.industries)) {
+    await writeModuleCache(env, waitUntil, 'industries', {
+      updatedAt: finishMs,
+      items: cnRes.value,
+      tradeDate: cnTradeDate,
+    });
+  }
+  if (!reusePce && pceRes.status.ok && isCompleteArray(pceRes.value, PCE_META.length)) {
+    await writeModuleCache(env, waitUntil, 'pce', {
+      updatedAt: finishMs,
+      items: pceRes.value,
+    });
+  }
+
+  // 严格准确性校验：仅当本次状态 ok、全部 38 项完整无错且收盘交易日与客户端完全一致时，才省略 26KB 重复传输
+  const cnUnchanged = Boolean(
+    !forceAll &&
+      cnRes.status.ok &&
+      cnTradeDate &&
+      reqIndDate &&
+      reqIndDate === cnTradeDate
+  );
+
+  const body = {
+    schemaVersion: 1,
+    scope: 'industries',
+    generatedAt: new Date(finishMs).toISOString(),
+    generatedAtBeijing: beijingStamp(finishMs),
+    cnUnchanged,
+    cnTradeDate,
+    pce: pceRes.value || [],
+    sourceStatus: {
+      industries: cnUnchanged ? { ...cnRes.status, unchanged: true } : cnRes.status,
+      pce: pceRes.status,
+    },
+  };
+  if (!cnUnchanged) {
+    body.cnIndustries = cnRes.value || [];
+  }
+
+  return jsonResponse(body, {
+    cacheState: cnUnchanged ? 'UNCHANGED' : force ? 'FORCE' : 'MISS',
+    refreshState: hasFailedSource(body) ? 'partial' : 'ok',
+    ageSec: 0,
+    scope: 'industries',
+  });
+}
+
+/** 分域 4：中美国债 + 美国宏观（浏览器直连东财异常时的服务端兜底通道），约 2.5KB */
+async function handleScopeBondsMacro({ env, waitUntil, force, forceAll }) {
+  const nowMs = Date.now();
+  let [cachedBond, cachedMacro] = await Promise.all([
+    readModuleCache(env, 'usbond'),
+    readModuleCache(env, 'usmacro'),
+  ]);
+  if (!cachedBond || !cachedMacro) {
+    const snap = await readCachedSnapshot(env);
+    if (snap) {
+      if (!cachedBond && Array.isArray(snap.usbond)) {
+        cachedBond = { updatedAt: Date.parse(snap.generatedAt) || 0, items: snap.usbond };
+      }
+      if (!cachedMacro && Array.isArray(snap.usmacro)) {
+        const macroAt =
+          (snap.metaFetchedAt && typeof snap.metaFetchedAt.usmacro === 'number' && snap.metaFetchedAt.usmacro) ||
+          Date.parse(snap.generatedAt) ||
+          0;
+        cachedMacro = { updatedAt: macroAt, items: snap.usmacro };
+      }
+    }
+  }
+
+  const prevBond = cachedBond && Array.isArray(cachedBond.items) ? cachedBond.items : [];
+  const prevMacro = cachedMacro && Array.isArray(cachedMacro.items) ? cachedMacro.items : [];
+  const reuseMacro =
+    !forceAll &&
+    cachedMacro &&
+    isCompleteArray(prevMacro, MACRO_META.length) &&
+    isModuleFresh(cachedMacro, LOW_FREQ_TTL_MS, nowMs);
+
+  const [bondRes, macroRes] = await Promise.all([
+    collectSource('usbond', fetchUsBond, prevBond.length ? prevBond : null, {
+      totalBudgetMs: 7500,
+      firstAttemptMs: 4500,
+    }),
+    reuseMacro
+      ? Promise.resolve({ value: prevMacro, status: { ok: true, cached: true, ms: 0 } })
+      : collectSource('usmacro', fetchUsMacro, prevMacro.length ? prevMacro : null, {
+          totalBudgetMs: 7500,
+          firstAttemptMs: 4500,
+        }),
+  ]);
+
+  const sourceStatus = { usbond: bondRes.status, usmacro: macroRes.status };
+  if (!bondRes.status.ok && !macroRes.status.ok && (force || !hasUsableData(bondRes.value))) {
+    return jsonResponse(
+      { scope: 'bonds_macro', error: '债券与宏观数据刷新失败', sourceStatus },
+      { status: 502, cacheState: 'ERROR', refreshState: 'failed', ageSec: 0, scope: 'bonds_macro' }
+    );
+  }
+
+  const finishMs = Date.now();
+  if (bondRes.status.ok) {
+    await writeModuleCache(env, waitUntil, 'usbond', { updatedAt: finishMs, items: bondRes.value });
+  }
+  if (!reuseMacro && macroRes.status.ok && isCompleteArray(macroRes.value, MACRO_META.length)) {
+    await writeModuleCache(env, waitUntil, 'usmacro', { updatedAt: finishMs, items: macroRes.value });
+  }
+
+  const body = {
+    schemaVersion: 1,
+    scope: 'bonds_macro',
+    generatedAt: new Date(finishMs).toISOString(),
+    generatedAtBeijing: beijingStamp(finishMs),
+    usbond: bondRes.value || [],
+    usmacro: macroRes.value || [],
+    sourceStatus,
+  };
+  return jsonResponse(body, {
+    cacheState: force ? 'FORCE' : 'MISS',
+    refreshState: hasFailedSource(body) ? 'partial' : 'ok',
+    ageSec: 0,
+    scope: 'bonds_macro',
+  });
+}
+
 export async function onRequestGet({ request, env, waitUntil }) {
   const url = new URL(request.url);
+  const scope = (url.searchParams.get('scope') || '').trim();
   const forceParam = url.searchParams.get('force');
   const forceAll = forceParam === 'all';
   const force = forceParam === '1' || forceAll;
+
+  if (scope === 'core') {
+    return handleScopeCore({ env, waitUntil, force, forceAll });
+  }
+  if (scope === 'fundflow') {
+    return handleScopeFundFlow({ env, waitUntil, force, forceAll });
+  }
+  if (scope === 'industries') {
+    return handleScopeIndustries({ request, env, waitUntil, force, forceAll });
+  }
+  if (scope === 'bonds_macro') {
+    return handleScopeBondsMacro({ env, waitUntil, force, forceAll });
+  }
 
   const cached = await readCachedSnapshot(env);
   const nowMs = Date.now();

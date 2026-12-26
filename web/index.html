@@ -16,7 +16,9 @@
   <meta name="apple-mobile-web-app-title" content="EconRadar" />
   <link rel="dns-prefetch" href="https://econradar-sync.pages.dev" />
   <link rel="preconnect" href="https://econradar-sync.pages.dev" crossorigin />
-  <link rel="stylesheet" href="style.css?v=20261225c" />
+  <link rel="dns-prefetch" href="https://datacenter-web.eastmoney.com" />
+  <link rel="preconnect" href="https://datacenter-web.eastmoney.com" crossorigin />
+  <link rel="stylesheet" href="style.css?v=20261226a" />
 </head>
 <body>
   <div class="app-shell">
@@ -181,6 +183,7 @@
             </section>
           </div>
         </div>
+        <p class="trading-day-note trading-day-note-ov" id="ov-trading-day-note" hidden></p>
       </section>
 
       <section class="page" id="page-market" role="tabpanel" aria-label="指数" hidden>
@@ -258,6 +261,7 @@
           <h2 class="section-title">美国行业</h2>
           <div id="grid-us-industry" class="grid"></div>
         </section>
+        <p class="trading-day-note" id="ind-trading-day-note" hidden></p>
       </section>
 
       <section class="page" id="page-fundflow" role="tabpanel" aria-label="资金" hidden>
@@ -295,6 +299,7 @@
             <div id="ff-outflow" class="ff-chart"><div class="ff-empty">加载中…</div></div>
           </section>
         </div>
+        <p class="trading-day-note" id="ff-trading-day-note" hidden></p>
       </section>
     </main>
 
@@ -337,6 +342,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/sortable.min.js"></script>
-  <script src="app.js?v=20261225c"></script>
+  <script src="app.js?v=20261226a"></script>
 </body>
 </html>
